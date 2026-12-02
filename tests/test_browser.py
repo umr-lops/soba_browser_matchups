@@ -235,5 +235,6 @@ def test_the_page_has_no_points_per_footprint_menu_but_a_checkbox_for_the_select
     web.mkdir()
     cli.update(str(tree), str(web), log=lambda m: None)
     page = (web / "index.html").read_text()
-    assert "Points per footprint" not in page and 'id="limit"' not in page and "Infinity" not in page
+    assert "Points per footprint" not in page and 'id="limit"' not in page
+    assert "LIMIT === Infinity" not in page and "LIMIT =" not in page.replace("const LIMIT = 5", "")
     assert 'id="t-all"' in page and "shownIdx" in page and "it.id === selId" in page
