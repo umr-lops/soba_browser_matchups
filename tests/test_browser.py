@@ -238,3 +238,14 @@ def test_the_page_has_no_points_per_footprint_menu_but_a_checkbox_for_the_select
     assert "Points per footprint" not in page and 'id="limit"' not in page
     assert "LIMIT === Infinity" not in page and "LIMIT =" not in page.replace("const LIMIT = 5", "")
     assert 'id="t-all"' in page and "shownIdx" in page and "it.id === selId" in page
+
+
+def test_the_page_has_a_reference_select_that_keeps_only_the_imagettes_both_matched(tmp_path, tree):
+    """Colocations are joined in the page on the imagette name: no new data file and no server."""
+    web = tmp_path / "web"
+    web.mkdir()
+    cli.update(str(tree), str(web), log=lambda m: None)
+    page = (web / "index.html").read_text()
+    assert 'id="co-sel"' in page and "Also matched by" in page
+    assert "coVisible" in page and "coHits" in page and 'on("click", () => select(id))' in page
+    assert "Nearest points between the two references" not in page and "median" not in page.lower()

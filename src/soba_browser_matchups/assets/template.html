@@ -170,9 +170,11 @@
       <label id="l-circle"><input type="checkbox" id="t-circle" checked> 30 km radius</label>
       <label id="l-all"><input type="checkbox" id="t-all"> <span id="all-t"></span></label>
       <label id="l-colour">Colour points by <select id="colour"></select></label>
+      <label id="l-co" style="display:none">Also matched by <select id="co-sel"></select></label>
       <button id="showall" class="secondary">Clear selection</button>
       <span id="mapcount" style="margin-left:auto;color:#6b7280"></span>
     </div>
+    <div id="cosec" style="display:none;margin:-2px 0 8px;color:#6b7280;font-size:.92em"></div>
     <div class="layout">
       <div class="mapwrap"><div id="map"></div><div id="mapidle">Click a matchup in the list below to see it on the map</div></div>
       <div class="panel" id="panel"></div>
@@ -424,8 +426,9 @@ function offerAll(it) {
   $("t-all").checked = many && showAll;
 }
 function updateCount() {
-  const total = MD.items.reduce((a, i) => a + i.points.length, 0), drawn = markers.size;
-  $("mapcount").textContent = `${fmt(MD.items.length)} Items, ${fmt(total)} points` + (drawn < total ? `, ${fmt(drawn)} drawn` : "");
+  const items = MD.items.filter(i => coVisible(i.id)), total = items.reduce((a, i) => a + i.points.length, 0), drawn = markers.size;
+  $("mapcount").textContent = (items.length < MD.items.length ? `${fmt(items.length)} of ${fmt(MD.items.length)} Items` : `${fmt(MD.items.length)} Items`) +
+    `, ${fmt(total)} points` + (drawn < total ? `, ${fmt(drawn)} drawn` : "");
 }
 const TRAIL_STYLE = {pane: "trailPane", color: "#64748b", weight: 1.5, opacity: .65, dashArray: "6 6", interactive: false};
 const num = x => Math.round(x * 100) / 100;
@@ -448,7 +451,9 @@ function initMap() {
   map.createPane("trailPane").style.zIndex = 435;
   map.createPane("circlePane").style.zIndex = 438;
   map.createPane("ptPane").style.zIndex = 450;
+  map.createPane("coPane").style.zIndex = 455;
   footLayer = L.layerGroup(); ptLayer = L.layerGroup(); trailLayer = L.layerGroup(); circleLayer = L.layerGroup();
+  coLayer = L.layerGroup().addTo(map); coAllLayer = L.layerGroup().addTo(map);
   const legend = L.control({position: "bottomleft"});
   legend.onAdd = () => {
     const d = L.DomUtil.create("div", "maplegend off");
@@ -461,6 +466,7 @@ function initMap() {
 }
 function setMode(m, row) {
   if (!map) initMap();
+  clearColoc(); clearAllColoc();
   mode = m; curRow = row || null;
   const idle = m === "idle", trail = !idle && TRAIL.has(row.dag), circle = !idle && row.dag === "alti";
   footLayer.remove(); ptLayer.remove(); trailLayer.remove(); circleLayer.remove(); circleLayer.clearLayers();
@@ -473,15 +479,13 @@ function setMode(m, row) {
   $("mapidle").style.display = idle ? "block" : "none";
   $("maplegend").classList.toggle("off", idle);
   $("l-foot").style.display = $("l-pts").style.display = $("l-colour").style.display = idle ? "none" : "flex";
+  if (idle) $("l-co").style.display = "none";
   $("l-trail").style.display = trail ? "flex" : "none";
   $("l-circle").style.display = circle ? "flex" : "none";
   resetAll();
   $("showall").style.display = idle ? "none" : "inline-block";
-  $("keys").innerHTML = idle ? "" :
-    `<span><span class="sw" style="background:#0073e6"></span>footprint with matches</span><span><span class="sw" style="background:#f59e0b"></span>selected footprint</span>` +
-    `<span><span class="sw ring"></span>selected point</span>` +
-    (trail ? `<span><span class="dash"></span>reference trail (through the matched points)</span>` : "") +
-    (circle ? `<span><span class="dashred"></span>${CIRCLE_KM} km around the imagette centre: the radius of the fallback match</span>` : "");
+  curTrail = trail; curCircle = circle;
+  if (idle) $("keys").innerHTML = ""; else updateKeys();
 }
 function idle() {
   ++shown; setMode("idle");
@@ -523,7 +527,7 @@ function buildTrail() {
   trailLayer.clearLayers();
   if (!curRow || !TRAIL.has(curRow.dag)) return;
   const files = new Map();
-  MD.items.forEach(it => it.points.forEach(p => {
+  MD.items.forEach(it => coVisible(it.id) && it.points.forEach(p => {
     if (p.ref_row_0based === undefined) return;
     const f = p.ref_file || "", rows = files.get(f) || new Map(), r = rows.get(p.ref_row_0based) || {x: 0, y: 0, n: 0};
     r.x += p.ref_lon; r.y += p.ref_lat; r.n++; rows.set(p.ref_row_0based, r); files.set(f, rows);
@@ -555,7 +559,7 @@ function openMap(data) {
     poly.on("click", () => select(it.id)); poly.addTo(footLayer); polys.set(it.id, poly);
   });
   resetAll();
-  buildTrail(); drawPoints();
+  buildTrail(); drawPoints(); renderAll();
   $("panel").innerHTML = '<div class="none">Click a footprint or a point on the map.</div>';
   if (polys.size) map.fitBounds(L.featureGroup([...polys.values()]).getBounds().pad(0.2));
 }
@@ -568,11 +572,11 @@ function drawPoints() {
   if (!key || !MD) return;
   // The range comes from the points that have a value; the others are drawn in grey.
   lo = Infinity; hi = -Infinity;
-  MD.items.forEach(i => i.points.forEach(p => { const v = p[key]; if (has(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }));
+  MD.items.forEach(i => { if (coVisible(i.id)) i.points.forEach(p => { const v = p[key]; if (has(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }); });
   if (!isFinite(lo)) { lo = 0; hi = 1; }
   if (hi === lo) hi = lo + 1;
   setLegend(label(key) + (unit(key) ? " (" + unit(key).trim() + ")" : ""), num(lo), num((lo + hi) / 2), num(hi));
-  MD.items.forEach(it => { const idx = shownIdx(it); if (selPt && selPt.startsWith(it.id + ":")) idx.add(+selPt.split(":")[1]); it.points.forEach((p, j) => {
+  MD.items.forEach(it => { if (!coVisible(it.id)) return; const idx = shownIdx(it); if (selPt && selPt.startsWith(it.id + ":")) idx.add(+selPt.split(":")[1]); it.points.forEach((p, j) => {
     if (!idx.has(j)) return;
     const id = it.id + ":" + j, m = L.circleMarker([p.ref_lat, p.ref_lon], markerStyle(key, p, id === selPt));
     m.bindTooltip(has(p[key]) ? `${label(key)}: ${p[key]}${unit(key)}` : `${label(key)}: no value`);
@@ -615,6 +619,8 @@ function renderPanel(it, j) {
   $("panel").innerHTML = head + `<div class="sec"><h4>Matchup</h4>${match}</div>` +
     `<div class="sec"><h4>Reference points (${it.points.length})</h4><div class="plist">${rows}</div>${detail}</div>` + (more ? `<div class="sec">${more}</div>` : "");
   $("panel").querySelectorAll(".prow").forEach(e => e.onclick = () => select(it.id, +e.dataset.j));
+  $("panel").insertAdjacentHTML("beforeend", colocHtml(it));
+  const find = $("coloc-find"); if (find) find.onclick = () => findColoc(it);
   const on = $("panel").querySelector(".prow.on"); if (on) on.scrollIntoView({block: "nearest"});
 }
 
@@ -649,11 +655,206 @@ function zoomTo(it, j) {
   if (j !== undefined) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend([it.points[j].ref_lat, it.points[j].ref_lon]);
   map.fitBounds(b.pad(0.5), {maxZoom: 12});
 }
+
+// ---- the other references of one imagette (triple colocation: SAR + reference A + reference B) ----
+// The matchups of different references are separate runs, but a SAR imagette has the same name in each
+// (<SAFE>__IMG<nnn>__<product>). When an imagette is selected, the button below fetches the data files of the
+// other matchups that can hold it (same type and mode, the days its time window reaches) and joins them
+// on that name. Nothing is read until the button is pressed, and a file is fetched once.
+const CO_PAD_H = 7;                      // the widest search window in use (SWOT): hours around the SAR acquisition
+let coLayer = null, coloc = null;
+const coCache = new Map();               // matchup path -> promise of its expanded data
+const keyOf = n => n.slice(0, n.lastIndexOf("__"));
+const dayOf = ms => new Date(ms).toISOString().slice(0, 10);
+function colocCandidates(it) {
+  const t0 = Date.parse(it.properties.start_datetime) - CO_PAD_H * 36e5, t1 = Date.parse(it.properties.end_datetime) + CO_PAD_H * 36e5;
+  const days = new Set([curRow.day]);
+  for (let t = t0; t <= t1 + 864e5; t += 864e5) if (t <= t1 || dayOf(t) === dayOf(t1)) days.add(dayOf(t));
+  return matchups.filter(r => r.path !== curRow.path && r.type === curRow.type && r.mode === curRow.mode && r.items > 0 && days.has(r.day));
+}
+function clearColoc() { coloc = null; if (coLayer) coLayer.clearLayers(); }
+function loadCo(row) {
+  if (!coCache.has(row.path)) coCache.set(row.path, loadMap(row).catch(() => null));
+  return coCache.get(row.path);
+}
+function findColoc(it) {
+  const mine = {id: it.id, state: "loading", total: 0, done: 0, found: [], searched: [], failed: 0};
+  coloc = mine; coLayer.clearLayers();
+  const rows = colocCandidates(it); mine.total = rows.length; mine.searched = rows;
+  renderColoc(it);
+  const key = keyOf(it.name);
+  Promise.all(rows.map(r => loadCo(r).then(d => {
+    if (coloc !== mine) return;
+    mine.done++;
+    if (!d) mine.failed++;
+    else d.items.filter(i => keyOf(i.name) === key && i.points.length).forEach(i => mine.found.push({row: r, points: i.points}));
+    renderColoc(it);
+  }))).then(() => { if (coloc === mine) { mine.state = "done"; mine.found.sort((a, b) => a.row.product < b.row.product ? -1 : 1); drawColoc(mine); renderColoc(it); } });
+}
+const rad = d => d * Math.PI / 180;
+function km(a, b) {
+  const h = Math.sin(rad(b.ref_lat - a.ref_lat) / 2) ** 2 + Math.cos(rad(a.ref_lat)) * Math.cos(rad(b.ref_lat)) * Math.sin(rad(b.ref_lon - a.ref_lon) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+const tms = p => Date.parse(p.ref_time_utc);
+// The nearest pair of points between two sets: its distance and the time between the two reference measurements.
+function nearest(A, B) {
+  let best = null;
+  A.forEach(a => B.forEach(b => { const d = km(a, b); if (!best || d < best.km) best = {km: d, min: (tms(b) - tms(a)) / 6e4}; }));
+  return best;
+}
+function diamond(p, row, id) {
+  const colour = prodColour(row.product);
+  const icon = L.divIcon({className: "", iconSize: [12, 12], iconAnchor: [6, 6],
+    html: `<div style="width:10px;height:10px;background:${colour};border:2px solid #111;transform:rotate(45deg)"></div>`});
+  const v = Object.entries(p).find(([k, x]) => has(x) && !SKIP.has(k) && !isMask(k) && !k.startsWith("sar_") && !k.startsWith("delta") && !k.startsWith("ref_"));
+  const m = L.marker([p.ref_lat, p.ref_lon], {icon, pane: "coPane"}).bindTooltip(`${row.product}${v ? " &mdash; " + label(v[0]) + ": " + v[1] + unit(v[0]) : ""}<br>${fmtT(p.ref_time_utc)}`);
+  if (id) m.on("click", () => select(id));
+  return m;
+}
+function drawColoc(c) {
+  coLayer.clearLayers();
+  if (coActive()) return;              // the group view already shows them
+  c.found.forEach(f => f.points.forEach(p => diamond(p, f.row).addTo(coLayer)));
+}
+function colocHtml(it) {
+  if (!curRow) return "";
+  if (coActive() && coAll.hits.has(it.id)) {
+    const mine = it.points, by = new Map();
+    coAll.hits.get(it.id).forEach(h => by.set(h.row.product, (by.get(h.row.product) || []).concat(h.points)));
+    const lines = [...by].sort().map(([prod, pts]) => {
+      const n = nearest(mine, pts);
+      return `<div class="prow"><span class="swatch" style="background:${prodColour(prod)};transform:rotate(45deg)"></span><span class="v">${prodDot(prod)}</span>` +
+        `<span class="m">${num(n.km)} km, ${n.min >= 0 ? "+" : ""}${num(n.min)} min</span></div>`;
+    }).join("");
+    return `<div class="sec" id="coloc"><h4>Also matched by</h4><div class="plist">${lines}</div>` +
+      `<small>Nearest point of each to the reference of this matchup.</small></div>`;
+  }
+  if (!coloc || coloc.id !== it.id) {
+    const n = colocCandidates(it).length;
+    return `<div class="sec" id="coloc"><h4>Other references of this imagette</h4>` +
+      (n ? `<button id="coloc-find" class="secondary">Find them</button> <small>searches ${n} matchup${n > 1 ? "s" : ""} of the same type and mode</small>`
+         : `<div class="none">No other matchup of the same type and mode exists for this time.</div>`) + `</div>`;
+  }
+  let body;
+  if (coloc.state === "loading") body = `<div class="none">Loading ${coloc.done} / ${coloc.total} matchups...</div>`;
+  else if (!coloc.found.length) body = `<div class="none">No other reference matched this imagette (${coloc.total} matchup${coloc.total > 1 ? "s" : ""} searched${coloc.failed ? ", " + coloc.failed + " without data" : ""}).</div>`;
+  else {
+    const mine = {row: curRow, points: MD.items.find(i => i.id === coloc.id).points}, all = [mine, ...coloc.found];
+    const refs = coloc.found.map(f => {
+      const t = f.points.map(tms).filter(isFinite), d = f.points.map(p => p.delta_diff_time_minutes).filter(has);
+      return `<div class="prow"><span class="swatch" style="background:${prodColour(f.row.product)};transform:rotate(45deg)"></span><span class="v">${prodDot(f.row.product)}</span>` +
+        `<span class="m">${f.points.length} point${f.points.length > 1 ? "s" : ""}${d.length ? ", " + num(Math.min(...d)) + " to " + num(Math.max(...d)) + " min from the SAR" : ""}${f.row.day !== curRow.day ? ", folder " + f.row.day : ""}</span></div>`;
+    }).join("");
+    const pairs = [];
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const n = nearest(all[i].points, all[j].points);
+      pairs.push(`<tr><td>${prodDot(all[i].row.product)}</td><td>${prodDot(all[j].row.product)}</td><td class="n">${num(n.km)} km</td><td class="n">${n.min >= 0 ? "+" : ""}${num(n.min)} min</td></tr>`);
+    }
+    const kind = ["", "Triple", "Quadruple"][coloc.found.length] || `${coloc.found.length + 2}-way`;
+    body = `<div class="none" style="text-align:left"><b>${kind} colocation:</b> the SAR imagette, ${prodDot(curRow.product)} and ${coloc.found.length} other reference${coloc.found.length > 1 ? "s" : ""}.</div>` +
+      `<div class="plist">${refs}</div><h5>Nearest points between references</h5>` +
+      `<table style="font-size:.85em;width:100%"><tr><th align="left">A</th><th align="left">B</th><th>distance</th><th>B minus A</th></tr>${pairs.join("")}</table>`;
+  }
+  return `<div class="sec" id="coloc"><h4>Other references of this imagette</h4>${body}</div>`;
+}
+function renderColoc(it) {
+  const old = $("coloc"); if (!old) return;
+  old.outerHTML = colocHtml(it);
+  const find = $("coloc-find"); if (find) find.onclick = () => findColoc(it);
+}
+
+// ---- colocations of the open matchup: choose a reference, the map keeps the imagettes it also matched ----
+// A SAR imagette is a colocation when another reference matched it too (SAR + this reference + that one = triple).
+// Choosing a reference loads its matchups (same type and mode, within a day of this one), joins them to this
+// matchup on the imagette name, and then shows only the imagettes both matched: their footprints are highlighted in
+// the colour of that reference, the other footprints and their points are hidden, the colour scale and the key follow.
+const prop = (it, k) => it.properties["sarmatchup:" + k] !== undefined ? it.properties["sarmatchup:" + k] : it.properties[k];
+const CO_ANY = "#c026d3", CO_ALL = "#6d28d9", SELECTED = {color: "#f59e0b", fillOpacity: 0.4, weight: 2.4};
+let coAll = null, coAllLayer = null, curTrail = false, curCircle = false;
+const coActive = () => !!(coAll && coAll.sel && coAll.state === "done" && coAll.hits.size);
+const coVisible = id => !coActive() || coAll.hits.has(id);
+const coColour = () => coAll.sel === "any" ? CO_ANY : coAll.sel === "all" ? CO_ALL : prodColour(coAll.sel);
+const coLabel = () => coAll.sel === "any" ? "another reference" : coAll.sel === "all" ? "every other reference" : coAll.sel;
+function baseStyle() { return coActive() ? {color: coColour(), fillOpacity: .4, weight: 2.4} : {color: "#0073e6", fillOpacity: 0.25, weight: 1.5}; }
+function allCandidates(row) {
+  return matchups.filter(r => r.path !== row.path && r.product !== row.product && r.type === row.type && r.mode === row.mode && r.items > 0
+    && Math.abs(Date.parse(r.day) - Date.parse(row.day)) <= 864e5);
+}
+const coProducts = row => [...new Set(allCandidates(row).map(r => r.product))].sort();
+function coRows(sel) { const all = allCandidates(curRow); return sel === "any" || sel === "all" ? all : all.filter(r => r.product === sel); }
+function coHits(sel) {
+  const byKey = new Map(MD.items.map(i => [keyOf(i.name), i])), hits = new Map();
+  coRows(sel).forEach(r => {
+    const d = coAll.data.get(r.path); if (!d) return;
+    d.items.forEach(i => { const it = byKey.get(keyOf(i.name)); if (it && i.points.length) { if (!hits.has(it.id)) hits.set(it.id, []); hits.get(it.id).push({row: r, points: i.points}); } });
+  });
+  if (sel === "all") { const need = coProducts(curRow).length; [...hits].forEach(([id, h]) => { if (new Set(h.map(x => x.row.product)).size < need) hits.delete(id); }); }
+  return hits;
+}
+function clearAllColoc() { coAll = null; if (coAllLayer) coAllLayer.clearLayers(); const el = $("cosec"); if (el) { el.innerHTML = ""; el.style.display = "none"; } }
+function setColoc(sel) {
+  const same = coAll && coAll.row === curRow;
+  const mine = coAll = {row: curRow, sel, state: sel ? "loading" : "idle", done: 0, total: 0, data: same ? coAll.data : new Map(), hits: new Map(), stats: null};
+  if (!sel) { applyColoc(); return; }
+  const rows = coRows(sel).filter(r => !mine.data.has(r.path));
+  mine.total = rows.length; renderAll();
+  Promise.all(rows.map(r => loadCo(r).then(d => { if (coAll !== mine) return; mine.done++; mine.data.set(r.path, d || {items: []}); renderAll(); })))
+    .then(() => { if (coAll !== mine) return; mine.state = "done"; mine.hits = coHits(sel); applyColoc(); });
+}
+const spread = (pts, cap) => pts.length <= cap ? pts : Array.from({length: cap}, (_, i) => pts[Math.round(i * (pts.length - 1) / (cap - 1))]);
+function drawCoAll() {
+  coAllLayer.clearLayers();
+  if (!coActive()) return;
+  coAll.hits.forEach((hits, id) => hits.forEach(h => spread(h.points, 5).forEach(p => diamond(p, h.row, id).addTo(coAllLayer))));
+}
+function applyColoc() {
+  if (!MD) return;
+  MD.items.forEach(it => {
+    const poly = polys.get(it.id);
+    if (coVisible(it.id)) footLayer.addLayer(poly); else footLayer.removeLayer(poly);
+    poly.setStyle(it.id === selId ? SELECTED : baseStyle());
+  });
+  if (selId && coVisible(selId)) { const old = $("coloc"), cur = MD.items.find(i => i.id === selId); if (old && cur) old.outerHTML = colocHtml(cur); }
+  if (selId && !coVisible(selId)) { selId = null; selPt = null; clearColoc(); resetAll(); $("panel").innerHTML = '<div class="none">Click a footprint or a point on the map.</div>'; }
+  buildTrail(); drawPoints(); drawCoAll(); updateKeys(); renderAll();
+  const shownPolys = MD.items.filter(i => coVisible(i.id)).map(i => polys.get(i.id));
+  if (shownPolys.length) map.fitBounds(L.featureGroup(shownPolys).getBounds().pad(0.2));
+}
+function updateKeys() {
+  if (!curRow || mode === "idle") return;
+  const sw = (bg, extra) => `<span class="sw" style="background:${bg}${extra || ""}"></span>`;
+  const foot = coActive()
+    ? `<span>${sw(coColour())}footprint also matched by ${esc(coLabel())}</span>` +
+      `<span>${sw("#555", ";transform:rotate(45deg);border-radius:0")}${coAll.sel === "any" || coAll.sel === "all" ? "reference points of the other matchups, in their colours" : "reference point of " + esc(coAll.sel)}</span>` +
+      `<span style="color:#6b7280">${fmt(MD.items.length - coAll.hits.size)} other footprint${MD.items.length - coAll.hits.size === 1 ? "" : "s"} hidden</span>`
+    : `<span>${sw("#0073e6")}footprint with matches</span>`;
+  $("keys").innerHTML = foot + `<span>${sw("#f59e0b")}selected footprint</span><span><span class="sw ring"></span>selected point</span>` +
+    (curTrail ? `<span><span class="dash"></span>reference trail (through the matched points)</span>` : "") +
+    (curCircle ? `<span><span class="dashred"></span>${CIRCLE_KM} km around the imagette centre: the radius of the fallback match</span>` : "");
+}
+function renderAll() {
+  const el = $("cosec"), lab = $("l-co"), selEl = $("co-sel");
+  if (!curRow || mode === "idle") { el.style.display = lab.style.display = "none"; return; }
+  const prods = coProducts(curRow);
+  lab.style.display = prods.length ? "flex" : "none";
+  const opts = [["", "None"], ...prods.map(p => [p, p]), ...(prods.length > 1 ? [["any", "Any other reference"], ["all", "All other references (" + prods.length + ")"]] : [])];
+  const sel = coAll ? coAll.sel : "", sig = opts.map(o => o[0]).join("|");
+  if (selEl.dataset.sig !== sig) {
+    selEl.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); selEl.dataset.sig = sig;
+  }
+  selEl.value = sel;
+  let status = "";
+  if (coAll && coAll.state === "loading") status = `Loading ${coAll.done} / ${coAll.total} matchups...`;
+  else if (coAll && coAll.sel && coAll.state === "done" && !coAll.hits.size) status = `No imagette of this matchup was also matched by ${esc(coLabel())}.`;
+  el.innerHTML = status; el.style.display = status ? "block" : "none";
+}
+$("co-sel").onchange = e => setColoc(e.target.value);
 function select(id, j) {
-  if (selId) polys.get(selId).setStyle({color: "#0073e6", fillOpacity: 0.25});
+  if (selId) polys.get(selId).setStyle(baseStyle());
   const it = MD.items.find(i => i.id === id);
   const another = id !== selId, drawnAll = showAll;
-  if (another) showAll = false;
+  if (another) { showAll = false; clearColoc(); }
   selId = id; selPt = j === undefined ? null : id + ":" + j;
   offerAll(it);
   const poly = polys.get(id); poly.setStyle({color: "#f59e0b", fillOpacity: 0.4}); poly.bringToFront();
