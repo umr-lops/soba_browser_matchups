@@ -168,7 +168,7 @@
       <label id="l-pts"><input type="checkbox" id="t-pts" checked> Reference points</label>
       <label id="l-trail"><input type="checkbox" id="t-trail" checked> Reference trail</label>
       <label id="l-circle"><input type="checkbox" id="t-circle" checked> 30 km radius</label>
-      <label id="l-limit">Points per footprint <select id="limit"><option value="5" selected>5</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">all</option></select></label>
+      <label id="l-all"><input type="checkbox" id="t-all"> <span id="all-t"></span></label>
       <label id="l-colour">Colour points by <select id="colour"></select></label>
       <button id="showall" class="secondary">Clear selection</button>
       <span id="mapcount" style="margin-left:auto;color:#6b7280"></span>
@@ -403,13 +403,25 @@ const maskText = v => Number.isInteger(v) && v >= 0 ? "0x" + v.toString(16).toUp
 const TRAIL = new Set(["alti"]);
 const CIRCLE_KM = 30;
 // A SWOT footprint holds many matched points. Only LIMIT of them are drawn, spread evenly through the footprint's
-// points, so the map stays light; the selected point is always drawn.
-let LIMIT = 5;
+// points, so the map stays light; the selected point is always drawn. The selected imagette alone can show all
+// of its points (the checkbox that appears when it is selected): never every footprint at once.
+const LIMIT = 5;
+let showAll = false;
 function shownIdx(it) {
-  const n = it.points.length, cap = LIMIT === Infinity ? n : LIMIT, out = new Set();
+  const n = it.points.length, cap = showAll && it.id === selId ? n : LIMIT, out = new Set();
   if (n <= cap) { for (let i = 0; i < n; i++) out.add(i); return out; }
   for (let i = 0; i < cap; i++) out.add(cap === 1 ? 0 : Math.round(i * (n - 1) / (cap - 1)));
   return out;
+}
+function resetAll() {
+  showAll = false; $("t-all").checked = false; $("l-all").style.display = "none";
+}
+// The checkbox is offered for the selected imagette only, and only when some of its points are not drawn by default.
+function offerAll(it) {
+  const many = it.points.length > LIMIT;
+  $("l-all").style.display = many ? "flex" : "none";
+  $("all-t").textContent = `All ${fmt(it.points.length)} points of this imagette`;
+  $("t-all").checked = many && showAll;
 }
 function updateCount() {
   const total = MD.items.reduce((a, i) => a + i.points.length, 0), drawn = markers.size;
@@ -463,7 +475,7 @@ function setMode(m, row) {
   $("l-foot").style.display = $("l-pts").style.display = $("l-colour").style.display = idle ? "none" : "flex";
   $("l-trail").style.display = trail ? "flex" : "none";
   $("l-circle").style.display = circle ? "flex" : "none";
-  $("l-limit").style.display = "none";
+  resetAll();
   $("showall").style.display = idle ? "none" : "inline-block";
   $("keys").innerHTML = idle ? "" :
     `<span><span class="sw" style="background:#0073e6"></span>footprint with matches</span><span><span class="sw" style="background:#f59e0b"></span>selected footprint</span>` +
@@ -542,7 +554,7 @@ function openMap(data) {
     const poly = L.polygon((it.rings || [it.footprint]).map(r => [r.map(([x, y]) => [y, x])]), {pane: "footPane", color: "#0073e6", weight: 1.5, fillOpacity: 0.25});
     poly.on("click", () => select(it.id)); poly.addTo(footLayer); polys.set(it.id, poly);
   });
-  $("l-limit").style.display = MD.items.some(i => i.points.length > 5) ? "flex" : "none";
+  resetAll();
   buildTrail(); drawPoints();
   $("panel").innerHTML = '<div class="none">Click a footprint or a point on the map.</div>';
   if (polys.size) map.fitBounds(L.featureGroup([...polys.values()]).getBounds().pad(0.2));
@@ -640,10 +652,13 @@ function zoomTo(it, j) {
 function select(id, j) {
   if (selId) polys.get(selId).setStyle({color: "#0073e6", fillOpacity: 0.25});
   const it = MD.items.find(i => i.id === id);
+  const another = id !== selId, drawnAll = showAll;
+  if (another) showAll = false;
   selId = id; selPt = j === undefined ? null : id + ":" + j;
+  offerAll(it);
   const poly = polys.get(id); poly.setStyle({color: "#f59e0b", fillOpacity: 0.4}); poly.bringToFront();
   const key = $("colour").value;
-  if (selPt && !markers.has(selPt)) drawPoints();
+  if ((another && drawnAll) || (selPt && !markers.has(selPt))) drawPoints();
   markers.forEach((m, mk) => {
     const [mid, mj] = mk.split(":"), on = mk === selPt;
     m.setStyle(markerStyle(key, MD.items.find(i => i.id === mid).points[+mj], on)); if (on) m.bringToFront();
@@ -655,7 +670,7 @@ $("t-pts").onchange = e => e.target.checked ? ptLayer.addTo(map) : ptLayer.remov
 $("t-trail").onchange = e => e.target.checked ? trailLayer.addTo(map) : trailLayer.remove();
 $("t-circle").onchange = e => e.target.checked ? circleLayer.addTo(map) : circleLayer.remove();
 $("colour").onchange = drawPoints;
-$("limit").onchange = () => { LIMIT = $("limit").value === "all" ? Infinity : +$("limit").value; drawPoints(); };
+$("t-all").onchange = () => { showAll = $("t-all").checked; drawPoints(); };
 $("showall").onclick = deselect;
 
 apply();

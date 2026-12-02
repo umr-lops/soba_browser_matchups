@@ -227,3 +227,14 @@ def test_the_command_line_runs_update(tmp_path, tree):
     assert cli.main(["update", "--root", str(tree), "--web", str(web)]) == 0
     assert (web / "index.html").is_file()
     shutil.rmtree(web / "data")
+
+
+def test_the_page_has_no_points_per_footprint_menu_but_a_checkbox_for_the_selected_imagette(tmp_path, tree):
+    """Drawing every point of every footprint crashed the page: all points are for one imagette only."""
+    web = tmp_path / "web"
+    web.mkdir()
+    cli.update(str(tree), str(web), log=lambda m: None)
+    page = (web / "index.html").read_text()
+    assert "Points per footprint" not in page and 'id="limit"' not in page
+    assert "LIMIT === Infinity" not in page and "LIMIT =" not in page.replace("const LIMIT = 5", "")
+    assert 'id="t-all"' in page and "shownIdx" in page and "it.id === selId" in page
