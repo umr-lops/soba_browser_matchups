@@ -1,0 +1,126 @@
+"""The list of matchups shown in the page: one row per run folder, read from its manifest.
+
+``collect(root)`` walks the root for run folders (a folder holding a manifest.json) and reads only
+each manifest, never the STAC Items. The day may sit anywhere below the reference folder, so every
+layout in use is read:
+
+    <reference>/<collection>/<day>/<ocn|slc|grd>/<mode>     the soba_matchups spec
+    <reference>/<product>/<ocn|slc|grd>/<mode>/<day>
+    <reference>/<product>/<day>                             the oldest runs
+
+``render(template, runs)`` writes the rows into the data block of the page template.
+"""
+
+import datetime
+import json
+import os
+import re
+
+DATA_BLOCK = re.compile(r'(<script id="data" type="application/json">)(.*?)(</script>)', re.S)
+# Map data of one matchup: one file per run, written next to the page by the map builder.
+MAP_LOADER = """// The data file is columnar (see mapdata.py); this gives back the Items the map draws.
+function expandMap(d) {
+  const items = d.items.map(it => {
+    const properties = Object.assign({}, d.shared, it.p);
+    if (it.s !== undefined) properties["sarmatchup:sar_safe"] = d.safes[it.s];
+    return {
+      id: it.i, name: it.n, rings: it.r, footprint: it.r[0] || [], properties,
+      points: it.t.map(v => { const p = {ref_file: d.files[v[0]]}; d.keys.forEach((k, j) => { if (v[j + 1] !== null) p[k] = v[j + 1]; }); return p; }),
+    };
+  });
+  return {created_utc: d.created_utc, items};
+}
+function loadMap(row) {
+  return fetch("data/" + row.path + ".json").then(r => { if (!r.ok) throw new Error("no data"); return r.json(); }).then(expandMap);
+}"""
+BANNER = re.compile(r'<div class="placeholder">.*?</div>\s*', re.S)
+DAYS = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Reference type of the first folder below the root, and the product label when the path has none.
+DAGS = {"scat": None, "swot": "swot_karin", "alti": None}
+# Folder levels that name the SAR product type or mode, not the reference product. The tree is
+# <reference>/<product>/<ocn|slc>/<mode>/<day>; runs written before it have no such levels.
+LEVELS = {"ocn", "slc", "grd", "wv", "iw", "ew", "sm"}
+
+
+def find_runs(root):
+    """Yield the folder of every run below root; replaced and temporary folders are left out."""
+    for folder, dirs, files in os.walk(root):
+        # A run holds items/ and manifest.json: never look inside it, and skip aside folders.
+        dirs[:] = [d for d in dirs if ".replaced-" not in d and not d.startswith(".soba-")]
+        if "manifest.json" in files:
+            dirs[:] = []
+            yield folder
+
+
+def describe(root, folder):
+    """Return the row of one run, or (None, reason) when its path or manifest is unusable."""
+    relative = os.path.relpath(folder, root).replace(os.sep, "/")
+    parts = relative.split("/")
+    # The first date below the reference folder is the matched day; what follows it may only be
+    # the product type and the SAR mode.
+    days = [i for i, p in enumerate(parts) if i > 0 and DAYS.fullmatch(p)]
+    if parts[0] not in DAGS or not days or any(p not in LEVELS for p in parts[days[0] + 1 :]):
+        return None, "path is not <reference>/.../<day>[/<type>/<mode>]"
+    before, day, after = parts[1 : days[0]], parts[days[0]], parts[days[0] + 1 :]
+    try:
+        with open(os.path.join(folder, "manifest.json")) as stream:
+            manifest = json.load(stream)
+    except (OSError, ValueError) as exc:
+        return None, "manifest unreadable: %s" % exc
+    recipe = manifest.get("resolved_recipe") or {}
+    product = "/".join(p for p in before if p not in LEVELS) or DAGS[parts[0]]
+    in_path = [p for p in before + after if p in LEVELS]
+    coast = manifest.get("distance_to_coast")
+    return (
+        {
+            "dag": parts[0],
+            "product": product,
+            "day": day,
+            # Manifests written before product_type existed are OCN.
+            "type": str(
+                recipe.get("product_type") or next((p for p in in_path if p in ("ocn", "slc", "grd")), "ocn")
+            ).upper(),
+            "mode": str(
+                manifest.get("sar_mode")
+                or recipe.get("sar_mode")
+                or next((p for p in in_path if p not in ("ocn", "slc", "grd")), "wv")
+            ).upper(),
+            "missions": sorted(recipe.get("sar_missions") or []),
+            "items": int(manifest.get("stac_items") or 0),
+            "points": int(manifest.get("matchup_imagette_cell_rows") or 0),
+            "generated": manifest.get("created_utc"),
+            "status": manifest.get("status") or "unknown",
+            "schema": manifest.get("schema_version"),
+            "dist": coast.get("status", "absent") if isinstance(coast, dict) else "absent",
+            "angles": "sar_angles" in manifest,
+            "root": root,
+            "path": relative,
+        },
+        None,
+    )
+
+
+def collect(root):
+    """Return (runs, skipped): the rows of every run folder below root, and the folders left out."""
+    runs, skipped = [], []
+    for folder in find_runs(root):
+        row, reason = describe(root, folder)
+        if row is None:
+            skipped.append((os.path.relpath(folder, root), reason))
+        else:
+            runs.append(row)
+    runs.sort(key=lambda r: (r["dag"], r["product"], r["day"], r["type"]))
+    return runs, skipped
+
+
+def render(template, runs):
+    """Return the page: the template with the rows in its data block and the map loader in place."""
+    if len(DATA_BLOCK.findall(template)) != 1:
+        raise ValueError('The page needs exactly one <script id="data" type="application/json"> block')
+    built = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    data = json.dumps({"built": built, "runs": runs}, separators=(",", ":"))
+    # "</" would end the script block early; no run field holds it, but make sure.
+    data = data.replace("</", "<\\/")
+    page = DATA_BLOCK.sub(lambda m: m.group(1) + data + m.group(3), template)
+    page = BANNER.sub("", page)
+    return page.replace("/*MAPLOADER*/", MAP_LOADER)

@@ -1,0 +1,208 @@
+"""Tests of the page builders on small fake run trees (one real STAC Item as the sample)."""
+
+import json
+import os
+import shutil
+import time
+from pathlib import Path
+
+import pytest
+
+from soba_browser_matchups import cli, index, mapdata
+
+ITEM = Path(__file__).parent / "data" / "hscat_item.json"
+
+
+def add_run(root, relative, items=1, created="2026-11-27T10:00:00Z", item_text=None, **recipe):
+    folder = Path(root) / relative
+    (folder / "items").mkdir(parents=True)
+    for number in range(items):
+        (folder / "items" / f"item{number}.json").write_text(item_text or ITEM.read_text())
+    manifest = {
+        "stac_items": items,
+        "matchup_imagette_cell_rows": items,
+        "created_utc": created,
+        "status": "complete",
+        "schema_version": 24,
+        "resolved_recipe": {"sar_missions": ["S1C"], **recipe},
+    }
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    return folder
+
+
+def expand(data):
+    """The page's expandMap, in Python: the Items the map draws, from a data file."""
+    items = []
+    for it in data["items"]:
+        properties = {**data["shared"], **it["p"]}
+        if "s" in it:
+            properties["sarmatchup:sar_safe"] = data["safes"][it["s"]]
+        points = []
+        for values in it["t"]:
+            point = {"ref_file": data["files"][values[0]]}
+            point.update({k: v for k, v in zip(data["keys"], values[1:]) if v is not None})
+            points.append(point)
+        items.append(
+            {"id": it["i"], "name": it["n"], "rings": it["r"], "properties": properties, "points": points}
+        )
+    return items
+
+
+@pytest.fixture
+def tree(tmp_path):
+    root = tmp_path / "root"
+    add_run(root, "scat/hscat_hy-2b_25km/2026-11-10")                              # the oldest layout
+    add_run(root, "alti/cci/2026-11-11")
+    add_run(root, "swot/2026-11-12")
+    add_run(root, "scat/hscat/hy-2b/25km/ocn/wv/2026-11-13", product_type="OCN", sar_mode="WV")
+    add_run(root, "swot/d0/2026-11-20/ocn/wv", product_type="OCN", sar_mode="WV")  # the spec layout
+    add_run(root, "swot/d2/2026-11-20/slc/iw", product_type="SLC", sar_mode="IW")
+    add_run(root, "scat/hscat/2026-11-21/grd/iw", product_type="GRD", sar_mode="IW")
+    return root
+
+
+def test_every_layout_is_read_with_its_day_product_type_and_mode(tree):
+    runs, skipped = index.collect(str(tree))
+    by_path = {r["path"]: r for r in runs}
+    assert skipped == [] and len(runs) == 7
+    old = by_path["scat/hscat_hy-2b_25km/2026-11-10"]
+    assert (old["day"], old["type"], old["mode"]) == ("2026-11-10", "OCN", "WV")
+    assert old["product"] == "hscat_hy-2b_25km"
+    assert by_path["swot/2026-11-12"]["product"] == "swot_karin"
+    spec = by_path["swot/d2/2026-11-20/slc/iw"]
+    assert (spec["day"], spec["type"], spec["mode"], spec["product"]) == ("2026-11-20", "SLC", "IW", "d2")
+    assert by_path["scat/hscat/2026-11-21/grd/iw"]["type"] == "GRD"
+    assert by_path["scat/hscat/hy-2b/25km/ocn/wv/2026-11-13"]["product"] == "hscat/hy-2b/25km"
+
+
+def test_aside_temporary_bad_and_manifestless_folders_are_left_out(tree):
+    add_run(tree, "alti/cci/2026-11-23.replaced-20261124T000000")
+    add_run(tree, "alti/cci/.soba-tmp-1")
+    add_run(tree, "scat/hscat/notaday/ocn/wv")
+    add_run(tree, "swot/d0/2026-11-25/something/else")   # after the day: neither a type nor a mode
+    (tree / "swot/d0/2026-11-24/ocn/wv/items").mkdir(parents=True)
+    runs, skipped = index.collect(str(tree))
+    assert len(runs) == 7
+    assert sorted(s[0] for s in skipped) == ["scat/hscat/notaday/ocn/wv", "swot/d0/2026-11-25/something/else"]
+
+
+def test_a_data_file_gives_back_the_item_it_was_made_from(tmp_path, tree):
+    out = tmp_path / "data"
+    counts = mapdata.write_all(str(tree), str(out))
+    assert counts["written"] == 7 and counts["failed"] == 0
+    data = json.loads((out / "swot/d0/2026-11-20/ocn/wv.json").read_text())
+    (item,) = expand(data)
+    source = json.loads(ITEM.read_text())
+    assert item["id"] == source["id"]
+    assert item["properties"]["sarmatchup:sar_safe"] == source["properties"]["sarmatchup:sar_safe"]
+    sent = [p for g in source["properties"]["sarmatchup:matchups"] for p in g["points"]]
+    assert len(item["points"]) == len(sent) > 0
+    assert item["points"][0]["ref_lon"] == pytest.approx(sent[0]["ref_lon"], abs=1e-4)
+
+
+def test_only_a_matchup_newer_than_its_data_file_is_rewritten(tmp_path, tree):
+    out = tmp_path / "data"
+    mapdata.write_all(str(tree), str(out))
+    before = {p: p.stat().st_mtime_ns for p in out.rglob("*.json")}
+    time.sleep(0.05)
+    again = mapdata.write_all(str(tree), str(out))
+    assert again["written"] == 0 and again["up_to_date"] == 7
+    assert before == {p: p.stat().st_mtime_ns for p in out.rglob("*.json")}
+    manifest = tree / "swot/2026-11-12" / "manifest.json"
+    future = time.time() + 5
+    os.utime(manifest, (future, future))
+    assert mapdata.write_all(str(tree), str(out))["written"] == 1
+    assert mapdata.write_all(str(tree), str(out), force=True)["written"] == 7
+
+
+def test_a_run_without_matches_gets_no_data_file_and_a_broken_one_is_counted(tmp_path, tree):
+    add_run(tree, "alti/cmems/2026-11-22/ocn/wv", items=0)
+    add_run(tree, "swot/d0/2026-11-22/ocn/wv", item_text="{ not json")
+    messages = []
+    counts = mapdata.write_all(str(tree), str(tmp_path / "data"), log=messages.append)
+    assert counts["empty"] == 1 and counts["failed"] == 1 and counts["written"] == 7
+    assert not (tmp_path / "data/alti/cmems/2026-11-22/ocn/wv.json").exists()
+    assert "swot/d0/2026-11-22/ocn/wv" in messages[0]
+
+
+def test_the_first_update_writes_data_page_and_leaflet(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    page = (web / "index.html").read_text()
+    assert page.count('"path":"swot/d2/2026-11-20/slc/iw"') == 1
+    assert 'class="placeholder"' not in page and "/*MAPLOADER*/" not in page
+    assert (web / "data/swot/d2/2026-11-20/slc/iw.json").is_file()
+    assert (web / "leaflet/leaflet.js").is_file() and (web / "leaflet/images/marker-icon.png").is_file()
+    assert not [p for p in web.rglob("*") if p.suffix in (".new", ".tmp")]
+    assert oct((web / "index.html").stat().st_mode & 0o777) == "0o664"
+
+
+def test_an_update_with_nothing_new_rewrites_no_data_file(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    cli.update(str(tree), str(web), log=lambda m: None)
+    before = {p: p.stat().st_mtime_ns for p in (web / "data").rglob("*.json")}
+    time.sleep(0.05)
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    assert before == {p: p.stat().st_mtime_ns for p in (web / "data").rglob("*.json")}
+
+
+def test_a_new_day_adds_its_file_and_its_row_only(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    cli.update(str(tree), str(web), log=lambda m: None)
+    before = {p: p.stat().st_mtime_ns for p in (web / "data").rglob("*.json")}
+    time.sleep(0.05)
+    add_run(tree, "swot/d0/2026-11-21/ocn/wv")
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    assert (web / "data/swot/d0/2026-11-21/ocn/wv.json").is_file()
+    assert before == {p: p.stat().st_mtime_ns for p in before}
+    assert "swot/d0/2026-11-21/ocn/wv" in (web / "index.html").read_text()
+
+
+def test_a_broken_matchup_gives_exit_1_but_the_page_is_still_published(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    add_run(tree, "swot/d0/2026-11-22/ocn/wv", item_text="{ not json")
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 1
+    assert "swot/d0/2026-11-22/ocn/wv" in (web / "index.html").read_text()
+
+
+def test_nothing_is_changed_for_an_empty_tree_an_unwritable_web_folder_or_a_missing_root(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    (web / "index.html").write_text("old page")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert cli.update(str(empty), str(web), log=lambda m: None) == 2
+    assert cli.update(str(tmp_path / "nope"), str(web), log=lambda m: None) == 2
+    assert cli.update(str(tree), str(tmp_path / "no_web"), log=lambda m: None) == 2
+    assert (web / "index.html").read_text() == "old page" and not (web / "data").exists()
+    if os.geteuid() != 0:
+        web.chmod(0o555)
+        try:
+            assert cli.update(str(tree), str(web), log=lambda m: None) == 2
+        finally:
+            web.chmod(0o775)
+
+
+def test_a_changed_leaflet_file_is_replaced_and_an_identical_one_is_left(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    cli.update(str(tree), str(web), log=lambda m: None)
+    leaflet = web / "leaflet" / "leaflet.css"
+    stamp = leaflet.stat().st_mtime_ns
+    cli.sync_leaflet(str(web))
+    assert leaflet.stat().st_mtime_ns == stamp
+    leaflet.write_text("changed")
+    cli.sync_leaflet(str(web))
+    assert leaflet.read_text() != "changed"
+
+
+def test_the_command_line_runs_update(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.main(["update", "--root", str(tree), "--web", str(web)]) == 0
+    assert (web / "index.html").is_file()
+    shutil.rmtree(web / "data")

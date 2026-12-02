@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "soba_browser_matchups"
+dynamic = ["version"]
+description = "Static web page to browse the SOBA Sentinel-1 matchups (STAC run folders of soba_matchups)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+soba_browser_matchups = "soba_browser_matchups.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "ruff==0.17.5"]
+
+[project.urls]
+Repository = "https://github.com/umr-lops/soba_browser_matchups"
+
+[tool.hatch.version]
+path = "src/soba_browser_matchups/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/soba_browser_matchups"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The map loader is JavaScript in a string, kept as the page needs it.
+"src/soba_browser_matchups/index.py" = ["E501"]
