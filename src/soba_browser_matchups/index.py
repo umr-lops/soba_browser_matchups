@@ -36,7 +36,16 @@ function loadMap(row) {
 BANNER = re.compile(r'<div class="placeholder">.*?</div>\s*', re.S)
 DAYS = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Reference type of the first folder below the root, and the product label when the path has none.
-DAGS = {"scat": None, "swot": "swot_karin", "alti": None}
+DAGS = {"scat": None, "swot": "podaac-swot-karin-l2-windwave", "alti": None}
+# The product name shown in the page, for the folders that name a collection and not the product:
+# (reference, folder) -> name. The folder stays the path of the matchup (the data file is named after
+# it); scatterometer folders (hscat_hy-2b_25km, ...) are already the product and are left as they are.
+PRODUCT_NAMES = {
+    ("alti", "cmems"): "cmems-alti-l3-vavh",
+    ("alti", "cci"): "cci-seatstate_alti_l2p-v5",
+    ("swot", "d0"): "swot_d0",
+    ("swot", "d2"): "swot_d2",
+}
 # Folder levels that name the SAR product type or mode, not the reference product. The tree is
 # <reference>/<product>/<ocn|slc>/<mode>/<day>; runs written before it have no such levels.
 LEVELS = {"ocn", "slc", "grd", "wv", "iw", "ew", "sm"}
@@ -69,6 +78,7 @@ def describe(root, folder):
         return None, "manifest unreadable: %s" % exc
     recipe = manifest.get("resolved_recipe") or {}
     product = "/".join(p for p in before if p not in LEVELS) or DAGS[parts[0]]
+    product = PRODUCT_NAMES.get((parts[0], product), product)
     in_path = [p for p in before + after if p in LEVELS]
     coast = manifest.get("distance_to_coast")
     return (
