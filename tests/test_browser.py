@@ -68,11 +68,32 @@ def test_every_layout_is_read_with_its_day_product_type_and_mode(tree):
     old = by_path["scat/hscat_hy-2b_25km/2026-11-10"]
     assert (old["day"], old["type"], old["mode"]) == ("2026-11-10", "OCN", "WV")
     assert old["product"] == "hscat_hy-2b_25km"
-    assert by_path["swot/2026-11-12"]["product"] == "swot_karin"
+    assert by_path["swot/2026-11-12"]["product"] == "podaac-swot-karin-l2-windwave"
     spec = by_path["swot/d2/2026-11-20/slc/iw"]
-    assert (spec["day"], spec["type"], spec["mode"], spec["product"]) == ("2026-11-20", "SLC", "IW", "d2")
+    assert (spec["day"], spec["type"], spec["mode"]) == ("2026-11-20", "SLC", "IW")
+    assert spec["product"] == "swot_d2"
     assert by_path["scat/hscat/2026-11-21/grd/iw"]["type"] == "GRD"
     assert by_path["scat/hscat/hy-2b/25km/ocn/wv/2026-11-13"]["product"] == "hscat/hy-2b/25km"
+
+
+def test_products_carry_their_product_name_and_the_path_stays_the_folder(tree):
+    add_run(tree, "alti/cmems/2026-11-22/ocn/wv")
+    add_run(tree, "alti/cmems/2026-11-23")
+    add_run(tree, "alti/cci/2026-11-23/ocn/wv")
+    add_run(tree, "swot/d0/2026-11-23/ocn/iw")
+    runs, _ = index.collect(str(tree))
+    by_path = {r["path"]: r for r in runs}
+    assert by_path["alti/cmems/2026-11-22/ocn/wv"]["product"] == "cmems-alti-l3-vavh"
+    assert by_path["alti/cmems/2026-11-23"]["product"] == "cmems-alti-l3-vavh"
+    assert by_path["alti/cci/2026-11-11"]["product"] == "cci-seatstate_alti_l2p-v5"
+    assert by_path["alti/cci/2026-11-23/ocn/wv"]["product"] == "cci-seatstate_alti_l2p-v5"
+    assert by_path["swot/d0/2026-11-20/ocn/wv"]["product"] == "swot_d0"
+    assert by_path["swot/d0/2026-11-23/ocn/iw"]["product"] == "swot_d0"
+    # a scatterometer product is not renamed; a name is mapped only under its own reference
+    assert by_path["scat/hscat_hy-2b_25km/2026-11-10"]["product"] == "hscat_hy-2b_25km"
+    add_run(tree, "scat/cci/2026-11-24")
+    runs, _ = index.collect(str(tree))
+    assert {r["path"]: r for r in runs}["scat/cci/2026-11-24"]["product"] == "cci"
 
 
 def test_aside_temporary_bad_and_manifestless_folders_are_left_out(tree):
