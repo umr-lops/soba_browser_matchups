@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOBA SAR matchups browser</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  :root { --blue: #005A9C; --blue-2: #0073e6; --ink: #1f2937; --muted: #6b7280; --line: #e5e7eb; --soft: #f3f6fa; }
+  * { box-sizing: border-box; }
+  body { font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6; margin: 0; padding: 32px 20px 48px; color: var(--ink); background: #f4f6f9; -webkit-font-smoothing: antialiased; }
+  .container { max-width: 1240px; margin: auto; background: #fff; padding: 36px 40px; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,0.06), 0 8px 24px rgba(16,24,40,0.06); }
+  .header-container { display: flex; align-items: center; gap: 25px; border-bottom: 3px solid var(--blue); padding-bottom: 16px; margin-bottom: 20px; }
+  .header-container h1 { color: var(--blue); border: none; padding: 0; margin: 0; font-size: 2em; font-weight: 700; letter-spacing: -0.01em; }
+  h2 { color: var(--blue-2); margin: 34px 0 10px; font-size: 1.35em; font-weight: 650; letter-spacing: -0.005em; scroll-margin-top: 16px; }
+  code { background: var(--soft); padding: 2px 6px; border-radius: 5px; color: #c2255c; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.86em; word-break: break-all; }
+  .nav-links { font-size: 1.02em; margin-bottom: 18px; }
+  .nav-links a { text-decoration: none; color: var(--blue); font-weight: 600; margin-right: 15px; }
+  .nav-links a:hover { text-decoration: underline; }
+  .spec-meta a { text-decoration: none; }
+  .spec-meta a:hover code { background: #e2ecf7; }
+  .spec-meta { display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 0.93em; margin-bottom: 14px; color: #374151; }
+  .spec-scope { background: #eef5fb; border-left: 4px solid var(--blue); padding: 10px 16px; border-radius: 6px; margin-bottom: 22px; font-size: 0.94em; }
+  .placeholder { background: #fff6e0; border-left: 4px solid #e0a100; padding: 10px 16px; border-radius: 6px; margin-bottom: 20px; font-size: 0.94em; }
+
+  .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 18px; align-items: end; padding: 16px; background: var(--soft); border: 1px solid var(--line); border-radius: 10px; }
+  .filters label { display: flex; flex-direction: column; font-size: 0.74em; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .filters select, .filters input[type=text], .filters input[type=date] { margin-top: 5px; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 1.28em; font-family: inherit; color: var(--ink); background: #fff; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .filters select:focus, .filters input:focus { outline: none; border-color: var(--blue-2); box-shadow: 0 0 0 3px rgba(0,115,230,0.15); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0 8px; }
+  button { background: var(--blue); color: #fff; border: 1px solid var(--blue); border-radius: 8px; padding: 7px 16px; font-size: 0.92em; font-weight: 600; font-family: inherit; cursor: pointer; transition: background .15s, box-shadow .15s; }
+  button:hover { background: var(--blue-2); border-color: var(--blue-2); box-shadow: 0 2px 8px rgba(0,115,230,0.25); }
+  button.secondary { background: #fff; color: var(--blue); }
+  button.secondary:hover { background: #eef5fb; box-shadow: none; }
+  button:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
+  .count { color: var(--muted); font-size: 0.93em; margin-left: auto; font-variant-numeric: tabular-nums; }
+
+  .tablewrap { border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+  .overview-table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+  .overview-table th, .overview-table td { padding: 10px 14px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .overview-table th { background-color: var(--blue); color: #fff; font-weight: 600; font-size: 0.9em; letter-spacing: 0.02em; }
+  .overview-table tbody tr:nth-child(even) { background-color: #f9fafc; }
+  .overview-table tbody tr:last-child td { border-bottom: none; }
+  .overview-table td.num, .overview-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  #matchups th { cursor: pointer; user-select: none; }
+  #matchups th:hover { background: #0a6bb5; }
+  #matchups th.sorted::after { content: " \25B2"; font-size: 0.75em; }
+  #matchups th.sorted.desc::after { content: " \25BC"; }
+  #matchups tbody tr.row { cursor: pointer; }
+  #matchups tbody tr.row:hover { background: #eaf3fb; }
+  #matchups tbody tr.row.sel { background: #dcebf8; box-shadow: inset 3px 0 0 var(--blue-2); }
+  .tag { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 0.8em; font-weight: 650; color: #fff; letter-spacing: 0.03em; }
+  .tag.ocn { background: #475569; } .tag.slc { background: #7b4fb0; } .tag.grd { background: #b0702f; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; border-radius: 999px; font-size: .85em; font-weight: 650; }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .pdot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+  .dash { display: inline-block; width: 22px; border-top: 2px dashed #64748b; vertical-align: 3px; margin-right: 5px; }
+  .tag.ok { background: #2e8b57; } .tag.none { background: #9ca3af; }
+  .cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 14px; margin: 12px 0 6px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: linear-gradient(180deg, #fff, #f7fafd); box-shadow: 0 1px 2px rgba(16,24,40,0.04); }
+  .card .n { font-size: 1.5em; font-weight: 700; color: var(--blue); line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .card .n.small { font-size: 1.05em; padding-top: 0.5em; }
+  .card .l { font-size: 0.82em; color: var(--muted); }
+  .empty { padding: 30px; text-align: center; color: var(--muted); white-space: normal; }
+  #page { color: var(--muted); font-size: 0.93em; font-variant-numeric: tabular-nums; }
+
+  /* bar chart */
+  .chartbox { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 10px; background: #fff; }
+  .charttools { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-bottom: 6px; font-size: 0.9em; }
+  .charttools label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 600; }
+  .charttools select { padding: 4px 8px; border: 1px solid #d1d5db; border-radius: 8px; font-family: inherit; font-size: 1em; background: #fff; color: var(--ink); }
+  #chart { position: relative; }
+  #chart svg { display: block; width: 100%; height: auto; }
+  #chart .bar { transition: opacity .12s; }
+  #chart .bar:hover { opacity: .78; }
+  #chart text { font-family: inherit; fill: #6b7280; font-size: 11px; }
+  #chart .grid { stroke: #e5e7eb; stroke-width: 1; }
+  #chart .axis { stroke: #cbd2dc; stroke-width: 1; }
+  #tip { position: absolute; pointer-events: none; display: none; z-index: 5; background: #111827; color: #fff; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; }
+  #tip b { color: #fff; } #tip .row { display: flex; align-items: center; gap: 6px; } #tip .sw2 { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .chartlegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.84em; color: #4b5563; margin-top: 4px; }
+  .chartlegend span { display: inline-flex; align-items: center; gap: 5px; }
+  .chartlegend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+
+  /* map */
+  .mapmeta { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; font-size: 0.9em; color: #374151; margin-bottom: 8px; }
+  .maptools { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin: 8px 0; font-size: .92em; }
+  .maptools label { display: flex; align-items: center; gap: 6px; }
+  .maptools select { padding: 5px 8px; border: 1px solid #d1d5db; border-radius: 8px; font-family: inherit; background: #fff; }
+  .layout { display: grid; grid-template-columns: 1fr 370px; gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .container { padding: 20px 14px; } }
+  #map { height: 600px; border: 1px solid var(--line); border-radius: 10px; background: #cfe3f1; }
+  .maplegend { background: rgba(255,255,255,.94); border-radius: 8px; padding: 8px 12px 6px; box-shadow: 0 1px 6px rgba(0,0,0,.25); font-size: 12px; min-width: 210px; }
+  .maplegend .t { max-width: 260px; font-weight: 650; color: var(--ink); margin-bottom: 4px; }
+  .maplegend .bar { height: 12px; border-radius: 6px; border: 1px solid rgba(0,0,0,.15); }
+  .maplegend .lab { display: flex; justify-content: space-between; color: #4b5563; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .mapwrap { position: relative; }
+  #mapidle { position: absolute; z-index: 1000; left: 50%; top: 18px; transform: translateX(-50%); pointer-events: none; background: rgba(17,24,39,.86); color: #fff;
+    border-radius: 999px; padding: 9px 20px; font-size: .92em; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.25); white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; }
+  .maplegend.off { display: none; }
+  .dashred { display: inline-block; width: 22px; border-top: 2px dashed #dc2626; vertical-align: 3px; margin-right: 5px; }
+  .keys { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .86em; color: var(--muted); margin: 10px 0 0; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  .sw.ring { border-radius: 50%; background: #fff; border: 3px solid #111; width: 13px; height: 13px; }
+  .panel { border: 1px solid var(--line); border-radius: 10px; background: #fff; max-height: 600px; overflow-y: auto; font-size: .86em; }
+  .panel .none { padding: 18px 16px; color: var(--muted); }
+  .ph { position: sticky; top: 0; z-index: 2; background: #fff; padding: 10px 14px 8px; border-bottom: 1px solid var(--line); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .chip { background: var(--soft); color: #374151; border-radius: 999px; padding: 0 9px; font-size: .84em; font-weight: 650; line-height: 1.7; }
+  .chip.blue { background: #e3effa; color: var(--blue); }
+  .chip.violet { background: #efe8f8; color: #6b3fa0; }
+  .chip.slate { background: #e8ecf1; color: #475569; }
+  .pname { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .74em; color: var(--muted); word-break: break-all; line-height: 1.35; }
+  .sec { padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  .sec:last-child { border-bottom: none; }
+  .sec h4 { margin: 0 0 5px; font-size: .7em; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 650; }
+  .kv { display: grid; grid-template-columns: 124px 1fr; gap: 0 10px; margin: 0; line-height: 1.45; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-word; font-variant-numeric: tabular-nums; }
+  .kv dd small { color: var(--muted); }
+  .plist { max-height: 190px; overflow-y: auto; margin-bottom: 4px; }
+  .prow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 4px; cursor: pointer; background: #fff; }
+  .prow:hover { border-color: var(--blue-2); background: #f4f9fe; }
+  .prow.on { border-color: var(--blue-2); background: #eaf3fb; box-shadow: inset 3px 0 0 var(--blue-2); }
+  .swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.25); }
+  .prow .v { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .prow .m { color: var(--muted); margin-left: auto; font-size: .9em; font-variant-numeric: tabular-nums; }
+  .pdetail { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .pdetail h5 { margin: 5px 0 2px; font-size: .74em; color: var(--blue); font-weight: 650; }
+  details.more summary { cursor: pointer; color: var(--blue); font-weight: 600; font-size: .92em; }
+  details.more .kv { margin-top: 6px; }
+
+  footer { margin-top: 48px; text-align: center; font-size: 0.88em; color: #8a93a2; border-top: 1px solid var(--line); padding-top: 20px; }
+  @media (max-width: 700px) { body { padding: 12px 8px; } .container { padding: 20px 16px; } }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header-container" id="top"><h1>SAR matchups browser</h1></div>
+  <p class="nav-links"><a href="https://soba.ifremer.fr/index.html">&larr; SOBA home</a></p>
+
+  <div class="spec-meta">
+    <span><b>Project:</b> SOBA (SAR Ocean Benchmarks Analysis) ESA project</span>
+    <span><b>Tool:</b> <a href="https://github.com/umr-lops/soba_matchups" target="_blank" rel="noopener"><code>soba_matchups</code></a></span>
+  </div>
+  <div class="spec-scope"><b>Scope.</b> Sentinel-1 and reference matchups available on Datarmor, stored as STAC Items (one per SAR imagette). Filter by reference, product, SAR product type, mode and mission, then click a row to see its SAR footprints and reference points on the map.</div>
+  <!--PLACEHOLDER-->
+
+  <h2>Overview</h2>
+  <div class="cardgrid" id="cards"></div>
+
+  <h2>Matchups over time</h2>
+  <div class="chartbox">
+    <div class="charttools">
+      <label>Group by <select id="c-gran"><option value="day">day</option><option value="week">week</option><option value="month" selected>month</option></select></label>
+      <label>Count <select id="c-metric"><option value="items">STAC Items</option><option value="points">matched points</option></select></label>
+      <label>Stack by <select id="c-stack"><option value="product">reference product</option><option value="dag">reference type</option><option value="type">SAR product type</option></select></label>
+    </div>
+    <div id="chart"><div id="tip"></div></div>
+    <div class="chartlegend" id="c-legend"></div>
+  </div>
+
+  <section id="mapsec">
+    <h2 id="maptitle">Map</h2>
+    <div class="mapmeta" id="mapmeta"></div>
+    <div class="maptools" id="maptools">
+      <label id="l-foot"><input type="checkbox" id="t-foot" checked> SAR footprints</label>
+      <label id="l-pts"><input type="checkbox" id="t-pts" checked> Reference points</label>
+      <label id="l-trail"><input type="checkbox" id="t-trail" checked> Reference trail</label>
+      <label id="l-circle"><input type="checkbox" id="t-circle" checked> 30 km radius</label>
+      <label id="l-limit">Points per footprint <select id="limit"><option value="5" selected>5</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">all</option></select></label>
+      <label id="l-colour">Colour points by <select id="colour"></select></label>
+      <button id="showall" class="secondary">Clear selection</button>
+      <span id="mapcount" style="margin-left:auto;color:#6b7280"></span>
+    </div>
+    <div class="layout">
+      <div class="mapwrap"><div id="map"></div><div id="mapidle">Click a matchup in the list below to see it on the map</div></div>
+      <div class="panel" id="panel"></div>
+    </div>
+    <div class="keys" id="keys"></div>
+  </section>
+
+  <h2 id="browse">Browse matchups</h2>
+  <div class="filters">
+    <label>Reference type<select id="f-dag"></select></label>
+    <label>Reference product<select id="f-product"></select></label>
+    <label>SAR product type<select id="f-type"></select></label>
+    <label>SAR mode<select id="f-mode"></select></label>
+    <label>SAR mission<select id="f-mission"></select></label>
+    <label>Day from<input type="date" id="f-from"></label>
+    <label>Day to<input type="date" id="f-to"></label>
+    <label>Search<input type="text" id="f-q" placeholder="product, day, path"></label>
+  </div>
+  <div class="toolbar">
+    <button id="reset" class="secondary">Reset filters</button>
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="tablewrap">
+  <table class="overview-table" id="matchups">
+    <thead><tr>
+      <th data-k="day">Day</th><th data-k="dag">Reference</th><th data-k="product">Product</th>
+      <th data-k="type">SAR type</th><th data-k="mode">Mode</th><th data-k="missions">Missions</th>
+      <th data-k="items" class="num">Items</th><th data-k="points" class="num">Points</th><th data-k="generated">Last generated</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  </div>
+  <div class="toolbar">
+    <button id="prev">&larr; Previous</button><button id="next">Next &rarr;</button>
+    <span id="page"></span>
+  </div>
+
+  <footer>&copy; 2026 SOBA SAR Ocean Benchmark Analysis | Matchups Overview</footer>
+</div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script src="leaflet/leaflet.js"></script>
+<script src="leaflet/land.js"></script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+// Only matchups with results are listed; a day with no match is not a result.
+const matchups = DATA.runs.filter(r => r.items > 0);
+const PAGE = 20;
+const $ = id => document.getElementById(id);
+const DAG_LABEL = {scat: "Scatterometer", swot: "SWOT KaRIn", alti: "Altimeter"};
+const fmt = n => n.toLocaleString("en-US");
+const when = t => t ? String(t).slice(0, 16).replace("T", " ") : "";
+let sortKey = "day", sortDesc = true, page = 0, filtered = [], selectedPath = null;
+
+/*MAPLOADER*/
+
+// ---- filters ----
+const uniq = key => [...new Set(matchups.flatMap(r => Array.isArray(r[key]) ? r[key] : [r[key]]))].sort();
+function fill(id, values, label) {
+  $(id).innerHTML = `<option value="">All ${label}</option>` + values.map(v => `<option value="${v}">${DAG_LABEL[v] || v}</option>`).join("");
+}
+fill("f-dag", uniq("dag"), "types"); fill("f-product", uniq("product"), "products");
+fill("f-type", uniq("type"), "types"); fill("f-mode", uniq("mode"), "modes"); fill("f-mission", uniq("missions"), "missions");
+const days = matchups.map(r => r.day).sort();
+$("f-from").min = $("f-to").min = days[0]; $("f-from").max = $("f-to").max = days[days.length - 1];
+
+function apply() {
+  const v = id => $(id).value, q = v("f-q").trim().toLowerCase();
+  filtered = matchups.filter(r =>
+    (!v("f-dag") || r.dag === v("f-dag")) && (!v("f-product") || r.product === v("f-product")) &&
+    (!v("f-type") || r.type === v("f-type")) && (!v("f-mode") || r.mode === v("f-mode")) &&
+    (!v("f-mission") || r.missions.includes(v("f-mission"))) &&
+    (!v("f-from") || r.day >= v("f-from")) && (!v("f-to") || r.day <= v("f-to")) &&
+    (!q || (r.product + " " + r.day + " " + r.path).toLowerCase().includes(q)));
+  const k = sortKey, s = sortDesc ? -1 : 1;
+  filtered.sort((a, b) => {
+    const x = Array.isArray(a[k]) ? a[k].join() : a[k], y = Array.isArray(b[k]) ? b[k].join() : b[k];
+    return (x < y ? -1 : x > y ? 1 : 0) * s || (a.path < b.path ? -1 : 1);
+  });
+  page = 0; render(); drawChart(); onFiltered();
+}
+function render() {
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+  page = Math.min(page, pages - 1);
+  const rows = filtered.slice(page * PAGE, (page + 1) * PAGE);
+  $("matchups").tBodies[0].innerHTML = rows.length ? rows.map((r, i) => `
+    <tr class="row${r.path === selectedPath ? " sel" : ""}" data-i="${page * PAGE + i}"><td>${r.day}</td><td>${refPill(r.dag)}</td><td>${prodDot(r.product)}</td>
+    <td><span class="tag ${r.type.toLowerCase()}">${r.type}</span></td><td>${r.mode}</td><td>${r.missions.join(", ")}</td>
+    <td class="num">${fmt(r.items)}</td><td class="num">${fmt(r.points)}</td><td>${when(r.generated)}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="empty">No matchup for these filters.</td></tr>`;
+  $("count").textContent = `${fmt(filtered.length)} matchups, ${fmt(filtered.reduce((a, r) => a + r.items, 0))} Items, ${fmt(filtered.reduce((a, r) => a + r.points, 0))} points`;
+  $("page").textContent = `page ${page + 1} of ${pages}`;
+  $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
+  document.querySelectorAll("#matchups th").forEach(th => {
+    th.classList.toggle("sorted", th.dataset.k === sortKey); th.classList.toggle("desc", th.dataset.k === sortKey && sortDesc);
+  });
+}
+document.querySelectorAll("#matchups th").forEach(th => th.addEventListener("click", () => {
+  sortDesc = sortKey === th.dataset.k ? !sortDesc : false; sortKey = th.dataset.k; apply();
+}));
+["f-dag", "f-product", "f-type", "f-mode", "f-mission", "f-from", "f-to"].forEach(id => $(id).addEventListener("change", apply));
+$("f-q").addEventListener("input", apply);
+$("prev").onclick = () => { page--; render(); }; $("next").onclick = () => { page++; render(); };
+$("reset").onclick = () => {
+  document.querySelectorAll(".filters select, .filters input[type=text], .filters input[type=date]").forEach(e => e.value = "");
+  apply();
+};
+const tbody = $("matchups").tBodies[0];
+tbody.addEventListener("click", e => {
+  const tr = e.target.closest("tr.row"); if (!tr) return;
+  const r = filtered[+tr.dataset.i];
+  if (r.path === selectedPath) deselect(); else choose(r);
+});
+
+
+// ---- bar chart: Items available over time, following the filters ----
+// One colour per category, used by the chart, the table and the map: each reference type has a colour
+// family, each product a shade of it; each SAR product type has its own colour.
+const FAM = {scat: ["#0a5fb4", "#0a4f94"], swot: ["#e0a100", "#8a6200"], alti: ["#2e8b57", "#1d6b42"]};
+const TYPEC = {OCN: "#475569", SLC: "#7b4fb0", GRD: "#b0702f"};
+const prodDag = {}; matchups.forEach(r => prodDag[r.product] = r.dag);
+const prodList = {};
+Object.keys(prodDag).sort().forEach(p => (prodList[prodDag[p]] = prodList[prodDag[p]] || []).push(p));
+function shade(hex, t) {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return "#" + c.map(v => Math.round(v + (255 - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function prodColour(p) {
+  const d = prodDag[p], list = prodList[d] || [], fam = (FAM[d] || ["#6c757d"])[0];
+  return list.length < 2 ? fam : shade(fam, 0.6 * list.indexOf(p) / (list.length - 1));
+}
+function catColour(stack, name) {
+  if (stack === "dag") return (FAM[name] || ["#6c757d"])[0];
+  if (stack === "type") return TYPEC[name] || "#6c757d";
+  return prodColour(name);
+}
+const refPill = d => { const f = FAM[d] || ["#6c757d", "#4b5563"]; return `<span class="pill" style="background:${f[0]}1f;color:${f[1]}"><i style="background:${f[0]}"></i>${DAG_LABEL[d] || d}</span>`; };
+const prodDot = p => `<span class="pdot" style="background:${prodColour(p)}"></span>${p}`;
+function bucketOf(day, gran) {
+  if (gran === "month") return day.slice(0, 7);
+  if (gran === "day") return day;
+  const d = new Date(day + "T00:00:00Z"), wd = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - wd);
+  return d.toISOString().slice(0, 10);
+}
+function nextBucket(b, gran) {
+  if (gran === "month") { const [y, m] = b.split("-").map(Number); return m === 12 ? (y + 1) + "-01" : y + "-" + String(m + 1).padStart(2, "0"); }
+  const d = new Date(b + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + (gran === "day" ? 1 : 7)); return d.toISOString().slice(0, 10);
+}
+function drawChart() {
+  const gran = $("c-gran").value, metric = $("c-metric").value, stack = $("c-stack").value;
+  const data = {}, series = new Set();
+  filtered.forEach(r => {
+    const b = bucketOf(r.day, gran), k = String(r[stack]);
+    series.add(k); (data[b] = data[b] || {})[k] = (data[b][k] || 0) + r[metric];
+  });
+  const keys = Object.keys(data).sort(), box = $("chart");
+  box.querySelectorAll("svg").forEach(e => e.remove());
+  if (!keys.length) { $("c-legend").textContent = "Nothing to show for these filters."; return; }
+  const all = []; for (let b = keys[0]; b <= keys[keys.length - 1]; b = nextBucket(b, gran)) all.push(b);
+  const names = [...series].sort();
+  const totals = all.map(b => names.reduce((a, n) => a + ((data[b] || {})[n] || 0), 0));
+  const max = Math.max(...totals) || 1;
+  const nice = v => { const e = Math.pow(10, Math.floor(Math.log10(v))), f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; };
+  const top = nice(max), W = 1100, H = 300, L = 62, R = 8, T = 10, B = 34, iw = W - L - R, ih = H - T - B;
+  const bw = iw / all.length, gap = Math.min(3, bw * 0.15), y = v => T + ih - (v / top) * ih;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart of ${metric} per ${gran}">`;
+  for (let i = 0; i <= 4; i++) {
+    const v = top * i / 4;
+    svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v >= 1e6 ? (v / 1e6) + "M" : v >= 1e3 ? (v / 1e3) + "k" : v}</text>`;
+  }
+  all.forEach((b, i) => {
+    let acc = 0; const x = L + i * bw + gap / 2, w = Math.max(1, bw - gap);
+    names.forEach(n => {
+      const v = (data[b] || {})[n] || 0; if (!v) return;
+      svg += `<rect class="bar" x="${x.toFixed(2)}" y="${y(acc + v).toFixed(2)}" width="${w.toFixed(2)}" height="${Math.max(0.5, y(acc) - y(acc + v)).toFixed(2)}" fill="${catColour(stack, n)}"/>`;
+      acc += v;
+    });
+    svg += `<rect class="hit" data-b="${b}" x="${(L + i * bw).toFixed(2)}" y="${T}" width="${bw.toFixed(2)}" height="${ih}" fill="transparent"/>`;
+  });
+  const every = Math.max(1, Math.ceil(all.length / 12));
+  all.forEach((b, i) => { if (i % every === 0) svg += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 14}" text-anchor="middle">${gran === "month" ? b : b.slice(2)}</text>`; });
+  svg += `<line class="axis" x1="${L}" x2="${W - R}" y1="${T + ih}" y2="${T + ih}"/></svg>`;
+  box.insertAdjacentHTML("afterbegin", svg);
+  $("c-legend").innerHTML = names.map(n => `<span><i style="background:${catColour(stack, n)}"></i>${n}</span>`).join("");
+  const tip = $("tip");
+  box.querySelectorAll(".hit").forEach(h => {
+    h.addEventListener("mousemove", e => {
+      const b = h.dataset.b, d = data[b] || {};
+      const lines = names.filter(n => d[n]).map(n => `<div class="row"><i class="sw2" style="background:${catColour(stack, n)}"></i>${n}: <b>${fmt(d[n])}</b></div>`).join("");
+      tip.innerHTML = `<b>${b}</b>${gran === "week" ? " (week of)" : ""}<br>${lines || "none"}`;
+      const r = box.getBoundingClientRect(); tip.style.display = "block";
+      tip.style.left = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 4) + "px"; tip.style.top = Math.max(0, e.clientY - r.top - tip.offsetHeight - 10) + "px";
+    });
+    h.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+["c-gran", "c-metric", "c-stack"].forEach(id => $(id).addEventListener("change", drawChart));
+
+// ---- overview cards (all matchups, not the filter) ----
+const last = matchups.map(r => r.generated || "").sort().pop();
+const cards = [[matchups.reduce((a, r) => a + r.items, 0), "STAC Items"], [matchups.reduce((a, r) => a + r.points, 0), "matched points"],
+  [uniq("product").length, "reference products"], [days[0] + " to " + days[days.length - 1], "days covered"], [when(last), "last matchup generated (UTC)"]];
+$("cards").innerHTML = cards.map(([n, l]) => `<div class="card"><div class="n${typeof n === "number" ? "" : " small"}">${typeof n === "number" ? fmt(n) : n}</div><div class="l">${l}</div></div>`).join("");
+
+// ---- the map: empty until a matchup is selected in the table ----
+let map = null, footLayer, ptLayer, trailLayer, circleLayer, mode = "idle", curRow = null;
+let polys = new Map(), markers = new Map(), MD = null, selId = null, selPt = null, lo = 0, hi = 1, shown = 0;
+const STOPS = ["#313695", "#4575b4", "#74add1", "#abd9e9", "#fee090", "#fdae61", "#f46d43", "#d73027", "#a50026"];
+const RGB = STOPS.map(c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)));
+function ramp(t) {
+  t = Math.max(0, Math.min(1, t));
+  const x = t * (RGB.length - 1), i = Math.min(Math.floor(x), RGB.length - 2), f = x - i;
+  return "rgb(" + RGB[i].map((v, k) => Math.round(v + (RGB[i + 1][k] - v) * f)).join(",") + ")";
+}
+const UNITS = {wind_speed: "m/s", WIND_SPEED: "m/s", wind_speed_karin: "m/s", wind_direction_to: "°", sar_incidence_angle: "°", sar_elevation_angle: "°",
+  sar_ground_heading: "°", sar_ground_heading_uncertainty: "°", sar_distance_to_coast: "km", delta_diff_time_minutes: "min",
+  swh_karin: "m", VAVH: "m", VAVH_UNFILTERED: "m"};
+const NAMES = {delta_diff_time_minutes: "time difference", wind_direction_to: "wind direction", ref_time_utc: "time (UTC)", ref_lon: "longitude", ref_lat: "latitude",
+  sar_ground_heading_uncertainty: "heading uncertainty", sar_distance_to_coast: "distance to coast", record_id: "record id", ref_file: "reference file"};
+const label = k => NAMES[k] || k.replace(/^sar_/, "").replace(/_/g, " ");
+const unit = k => UNITS[k] ? " " + UNITS[k] : "";
+const SKIP = new Set(["ref_lon", "ref_lat", "ref_row_0based", "ref_cell_0based", "quality_flag", "sar_wv_subswath"]);
+// Quality and flag fields are bit masks (for example 0xA0000000), not quantities: never a colour scale.
+const isMask = k => /_qual$|_flag$|^quality_flag$/.test(k);
+const maskText = v => Number.isInteger(v) && v >= 0 ? "0x" + v.toString(16).toUpperCase() + " <small>(" + v + ")</small>" : String(v);
+const TRAIL = new Set(["alti"]);
+const CIRCLE_KM = 30;
+// A SWOT footprint holds many matched points. Only LIMIT of them are drawn, spread evenly through the footprint's
+// points, so the map stays light; the selected point is always drawn.
+let LIMIT = 5;
+function shownIdx(it) {
+  const n = it.points.length, cap = LIMIT === Infinity ? n : LIMIT, out = new Set();
+  if (n <= cap) { for (let i = 0; i < n; i++) out.add(i); return out; }
+  for (let i = 0; i < cap; i++) out.add(cap === 1 ? 0 : Math.round(i * (n - 1) / (cap - 1)));
+  return out;
+}
+function updateCount() {
+  const total = MD.items.reduce((a, i) => a + i.points.length, 0), drawn = markers.size;
+  $("mapcount").textContent = `${fmt(MD.items.length)} Items, ${fmt(total)} points` + (drawn < total ? `, ${fmt(drawn)} drawn` : "");
+}
+const TRAIL_STYLE = {pane: "trailPane", color: "#64748b", weight: 1.5, opacity: .65, dashArray: "6 6", interactive: false};
+const num = x => Math.round(x * 100) / 100;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const fmtT = t => String(t).replace("T", " ").replace("Z", "");
+const kv = rows => `<dl class="kv">${rows.filter(r => r[1] !== undefined && r[1] !== null).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+
+const NOVAL = "#b8bfc9";
+const has = v => typeof v === "number" && isFinite(v);
+const colourFor = (v) => has(v) ? ramp((v - lo) / (hi - lo)) : NOVAL;
+function setLegend(title, a, m, b) {
+  $("lg-t").textContent = title; $("lg-lo").textContent = a; $("lg-mid").textContent = m; $("lg-hi").textContent = b;
+}
+function initMap() {
+  map = L.map("map", {worldCopyJump: true, minZoom: 1, maxZoom: 13}).setView([5, 20], 2);
+  L.geoJSON(LAND, {interactive: false, style: {color: "#9aa7b4", weight: 0.8, fillColor: "#f1ece2", fillOpacity: 1}}).addTo(map);
+  map.attributionControl.addAttribution("Coastlines: Natural Earth");
+  // Fixed order, whatever the checkboxes do: footprints, reference trail, reference points.
+  map.createPane("footPane").style.zIndex = 420;
+  map.createPane("trailPane").style.zIndex = 435;
+  map.createPane("circlePane").style.zIndex = 438;
+  map.createPane("ptPane").style.zIndex = 450;
+  footLayer = L.layerGroup(); ptLayer = L.layerGroup(); trailLayer = L.layerGroup(); circleLayer = L.layerGroup();
+  const legend = L.control({position: "bottomleft"});
+  legend.onAdd = () => {
+    const d = L.DomUtil.create("div", "maplegend off");
+    d.id = "maplegend";
+    d.innerHTML = `<div class="t" id="lg-t"></div><div class="bar" style="background:linear-gradient(to right,${STOPS.join(",")})"></div>` +
+      `<div class="lab"><span id="lg-lo"></span><span id="lg-mid"></span><span id="lg-hi"></span></div>`;
+    L.DomEvent.disableClickPropagation(d); return d;
+  };
+  legend.addTo(map);
+}
+function setMode(m, row) {
+  if (!map) initMap();
+  mode = m; curRow = row || null;
+  const idle = m === "idle", trail = !idle && TRAIL.has(row.dag), circle = !idle && row.dag === "alti";
+  footLayer.remove(); ptLayer.remove(); trailLayer.remove(); circleLayer.remove(); circleLayer.clearLayers();
+  if (!idle) {
+    if ($("t-foot").checked) footLayer.addTo(map);
+    if (trail && $("t-trail").checked) trailLayer.addTo(map);
+    if (circle && $("t-circle").checked) circleLayer.addTo(map);
+    if ($("t-pts").checked) ptLayer.addTo(map);
+  }
+  $("mapidle").style.display = idle ? "block" : "none";
+  $("maplegend").classList.toggle("off", idle);
+  $("l-foot").style.display = $("l-pts").style.display = $("l-colour").style.display = idle ? "none" : "flex";
+  $("l-trail").style.display = trail ? "flex" : "none";
+  $("l-circle").style.display = circle ? "flex" : "none";
+  $("l-limit").style.display = "none";
+  $("showall").style.display = idle ? "none" : "inline-block";
+  $("keys").innerHTML = idle ? "" :
+    `<span><span class="sw" style="background:#0073e6"></span>footprint with matches</span><span><span class="sw" style="background:#f59e0b"></span>selected footprint</span>` +
+    `<span><span class="sw ring"></span>selected point</span>` +
+    (trail ? `<span><span class="dash"></span>reference trail (through the matched points)</span>` : "") +
+    (circle ? `<span><span class="dashred"></span>${CIRCLE_KM} km around the imagette centre: the radius of the fallback match</span>` : "");
+}
+function idle() {
+  ++shown; setMode("idle");
+  footLayer.clearLayers(); ptLayer.clearLayers(); trailLayer.clearLayers(); circleLayer.clearLayers(); polys.clear(); markers.clear(); MD = null; selId = null; selPt = null;
+  $("maptitle").textContent = "Map";
+  $("mapmeta").innerHTML = "<span>Select a matchup in the list below: the map then shows its SAR footprints and its reference points" +
+    ", and for an altimeter the reference trail and the 30 km radius of its footprints.</span>";
+  $("mapcount").textContent = "";
+  $("panel").innerHTML = `<div class="ph"><div class="chips"><span class="chip">No matchup selected</span></div></div>` +
+    `<div class="sec none">Click a row of the list below to see it here.<br><br>${fmt(filtered.length)} matchup${filtered.length === 1 ? "" : "s"} in the list for the current filters.</div>`;
+  map.setView([5, 20], 2);
+}
+function onFiltered() {
+  if (selectedPath && filtered.some(r => r.path === selectedPath)) return;
+  selectedPath = null; idle();
+}
+function choose(row) {
+  selectedPath = row.path; render(); showMap(row);
+  $("mapsec").scrollIntoView({behavior: "smooth", block: "start"});
+}
+function deselect() { selectedPath = null; render(); idle(); }
+
+// ---- one matchup: SAR footprints, reference points and, for altimeters, the trail ----
+function showMap(row) {
+  const token = ++shown;
+  setMode("detail", row);
+  footLayer.clearLayers(); ptLayer.clearLayers(); trailLayer.clearLayers(); circleLayer.clearLayers(); polys.clear(); markers.clear(); MD = null; selId = null; selPt = null;
+  $("maptitle").textContent = "Map: " + row.product + " on " + row.day;
+  $("mapmeta").innerHTML = `<span><b>Last generated</b> ${when(row.generated)} UTC</span><span><b>Folder</b> <code>${row.root}/${row.path}</code></span>` +
+    `<span><b>Schema</b> ${row.schema}</span><span><b>Distance to coast</b> <span class="tag ${row.dist === "ok" ? "ok" : "none"}">${row.dist}</span></span>` +
+    `<span><b>SAR angles</b> <span class="tag ${row.angles ? "ok" : "none"}">${row.angles ? "yes" : "no"}</span></span>`;
+  $("mapcount").textContent = ""; $("panel").innerHTML = '<div class="none">Loading the map data...</div>';
+  loadMap(row).then(data => { if (token === shown) openMap(data); })
+    .catch(() => { if (token === shown) $("panel").innerHTML = '<div class="none">The map data of this matchup are not available yet.</div>'; });
+}
+// The trail: for each reference file, the line through the matched rows in file order (the centre of the
+// matched cells of each row). It covers the matched part of the pass only, not the whole pass.
+function buildTrail() {
+  trailLayer.clearLayers();
+  if (!curRow || !TRAIL.has(curRow.dag)) return;
+  const files = new Map();
+  MD.items.forEach(it => it.points.forEach(p => {
+    if (p.ref_row_0based === undefined) return;
+    const f = p.ref_file || "", rows = files.get(f) || new Map(), r = rows.get(p.ref_row_0based) || {x: 0, y: 0, n: 0};
+    r.x += p.ref_lon; r.y += p.ref_lat; r.n++; rows.set(p.ref_row_0based, r); files.set(f, rows);
+  }));
+  let lines = 0;
+  files.forEach(rows => {
+    const pts = [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => [r.y / r.n, r.x / r.n]);
+    // A line is cut where two matched points are far apart (another pass of the same file, or the dateline).
+    const far = (u, v) => Math.abs(v[1] - u[1]) > 180 || Math.hypot(v[1] - u[1], v[0] - u[0]) > 8;
+    let seg = [];
+    const flush = () => { if (seg.length > 1) { L.polyline(seg, TRAIL_STYLE).addTo(trailLayer); lines++; } seg = []; };
+    pts.forEach(pt => { if (seg.length && far(seg[seg.length - 1], pt)) flush(); seg.push(pt); });
+    flush();
+  });
+  $("l-trail").style.display = lines ? "flex" : "none";
+}
+function openMap(data) {
+  MD = data; selId = null; selPt = null;
+  const seen = new Set();
+  MD.items.slice(0, 50).forEach(i => i.points.slice(0, 50).forEach(p => Object.entries(p).forEach(([k, v]) => { if (has(v) && !SKIP.has(k) && !isMask(k)) seen.add(k); })));
+  // The measured values first, then the SAR geometry, then the time difference.
+  const rank = k => k.startsWith("sar_") ? 1 : k.startsWith("delta") ? 2 : 0;
+  const fields = [...seen].sort((a, b) => rank(a) - rank(b));
+  $("colour").innerHTML = fields.map(k => `<option value="${k}">${label(k)}${unit(k) ? " (" + unit(k).trim() + ")" : ""}</option>`).join("");
+  const pref = ["wind_speed", "swh_karin", "VAVH"].find(k => fields.includes(k)) || fields[0];
+  if (pref) $("colour").value = pref;
+  MD.items.forEach(it => {
+    const poly = L.polygon((it.rings || [it.footprint]).map(r => [r.map(([x, y]) => [y, x])]), {pane: "footPane", color: "#0073e6", weight: 1.5, fillOpacity: 0.25});
+    poly.on("click", () => select(it.id)); poly.addTo(footLayer); polys.set(it.id, poly);
+  });
+  $("l-limit").style.display = MD.items.some(i => i.points.length > 5) ? "flex" : "none";
+  buildTrail(); drawPoints();
+  $("panel").innerHTML = '<div class="none">Click a footprint or a point on the map.</div>';
+  if (polys.size) map.fitBounds(L.featureGroup([...polys.values()]).getBounds().pad(0.2));
+}
+function markerStyle(key, p, on) {
+  return {pane: "ptPane", radius: on ? 9 : 5, weight: on ? 3 : 1, color: on ? "#111" : "#fff", fillColor: colourFor(p[key]), fillOpacity: 0.95};
+}
+function drawPoints() {
+  ptLayer.clearLayers(); markers.clear();
+  const key = $("colour").value;
+  if (!key || !MD) return;
+  // The range comes from the points that have a value; the others are drawn in grey.
+  lo = Infinity; hi = -Infinity;
+  MD.items.forEach(i => i.points.forEach(p => { const v = p[key]; if (has(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }));
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (hi === lo) hi = lo + 1;
+  setLegend(label(key) + (unit(key) ? " (" + unit(key).trim() + ")" : ""), num(lo), num((lo + hi) / 2), num(hi));
+  MD.items.forEach(it => { const idx = shownIdx(it); if (selPt && selPt.startsWith(it.id + ":")) idx.add(+selPt.split(":")[1]); it.points.forEach((p, j) => {
+    if (!idx.has(j)) return;
+    const id = it.id + ":" + j, m = L.circleMarker([p.ref_lat, p.ref_lon], markerStyle(key, p, id === selPt));
+    m.bindTooltip(has(p[key]) ? `${label(key)}: ${p[key]}${unit(key)}` : `${label(key)}: no value`);
+    m.on("click", () => select(it.id, j));
+    m.addTo(ptLayer); markers.set(id, m);
+  }); });
+  updateCount();
+  if (selPt && markers.has(selPt)) markers.get(selPt).bringToFront();
+  if (selId) renderPanel(MD.items.find(i => i.id === selId), selPt === null ? undefined : +selPt.split(":")[1]);
+}
+function renderPanel(it, j) {
+  const P = {};
+  Object.entries(it.properties).forEach(([k, v]) => P[k.replace("sarmatchup:", "")] = v);
+  const chip = (t, c) => `<span class="chip ${c || ""}">${t}</span>`;
+  const head = `<div class="ph"><div class="chips">${chip("S" + String(P.sar_platform).slice(-2).toUpperCase(), "blue")}${chip(P.sar_instrument_mode)}` +
+    `${chip(P.sar_product_type, P.sar_product_type === "SLC" ? "violet" : "slate")}${chip(P.polarization)}${chip("IMG" + String(P.imagette_index).padStart(3, "0"))}</div>` +
+    `<div class="pname" title="${esc(it.name)}">${esc(String(P.sar_safe).replace(".SAFE", ""))}</div></div>`;
+  const start = fmtT(P.start_datetime), end = fmtT(P.end_datetime);
+  const acquired = start.slice(0, 10) === end.slice(0, 10) ? `${start} &rarr; ${end.slice(11)}` : `${start} &rarr; ${end}`;
+  const key = $("colour").value;
+  const known = ["sar_platform", "sar_instrument_mode", "sar_product_type", "polarization", "imagette_index", "sar_safe", "start_datetime", "end_datetime",
+    "other_instrument", "searching_window_hours", "n_coloc_points", "lib_version"];
+  const rest = Object.entries(P).filter(([k]) => !known.includes(k));
+  const rings = it.rings || [it.footprint];
+  const out = curRow && curRow.dag === "alti" ? it.points.filter(p => !inside([p.ref_lon, p.ref_lat], rings)).length : 0;
+  const rule = curRow && curRow.dag === "alti" ? (out ? `${out} of ${it.points.length} point${it.points.length > 1 ? "s" : ""} outside the footprint: ${CIRCLE_KM} km fallback` : "inside the footprint") : null;
+  const match = kv([["selection", rule], ["reference", (curRow ? prodDot(curRow.product) : esc(P.other_instrument)) + " <small>&plusmn;" + P.searching_window_hours + " h</small>"], ["acquired", acquired]]);
+  const rows = it.points.map((p, i) => `<div class="prow${i === j ? " on" : ""}" data-j="${i}"><span class="swatch" style="background:${key ? colourFor(p[key]) : NOVAL}"></span>` +
+    `<span class="v">${key ? (has(p[key]) ? p[key] + unit(key) : "no value") : "point " + (i + 1)}</span><span class="m">${p.ref_lat}, ${p.ref_lon}</span></div>`).join("");
+  let detail = "";
+  if (j !== undefined) {
+    const p = it.points[j], groups = {"Reference values": [], "SAR geometry": [], "Position and time": []};
+    Object.entries(p).forEach(([k, v]) => {
+      const g = k.startsWith("sar_") ? "SAR geometry" : (k.startsWith("ref_") || k.startsWith("delta") || k === "record_id") ? "Position and time" : "Reference values";
+      groups[g].push([label(k), k === "ref_time_utc" ? fmtT(v) : isMask(k) ? maskText(v) : v + (typeof v === "number" ? "<small>" + unit(k) + "</small>" : "")]);
+    });
+    detail = `<div class="pdetail"><b>Point ${j + 1}</b>${Object.entries(groups).filter(([, r]) => r.length).map(([g, r]) => `<h5>${g}</h5>${kv(r)}`).join("")}</div>`;
+  }
+  const more = rest.length ? `<details class="more"><summary>All Item properties (${rest.length} more)</summary>${kv(rest.map(([k, v]) => [k.replace(/_/g, " "), esc(v)]))}</details>` : "";
+  $("panel").innerHTML = head + `<div class="sec"><h4>Matchup</h4>${match}</div>` +
+    `<div class="sec"><h4>Reference points (${it.points.length})</h4><div class="plist">${rows}</div>${detail}</div>` + (more ? `<div class="sec">${more}</div>` : "");
+  $("panel").querySelectorAll(".prow").forEach(e => e.onclick = () => select(it.id, +e.dataset.j));
+  const on = $("panel").querySelector(".prow.on"); if (on) on.scrollIntoView({block: "nearest"});
+}
+
+// Centre of an imagette: the area centroid of its footprint (the one the matching uses), on a local plane.
+function centreOf(rings) {
+  const lat0 = rings.flat().reduce((a, [, y]) => a + y, 0) / rings.flat().length, lon0 = rings[0][0][0], sc = Math.cos(lat0 * Math.PI / 180);
+  let A = 0, X = 0, Y = 0;
+  rings.forEach(r => {
+    const q = r.map(([x, y]) => [(((x - lon0 + 180) % 360 + 360) % 360 - 180) * sc, y - lat0]);
+    let a = 0, cx = 0, cy = 0;
+    for (let i = 0; i < q.length; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % q.length], c = x1 * y2 - x2 * y1; a += c; cx += (x1 + x2) * c; cy += (y1 + y2) * c; }
+    a /= 2; if (a) { A += Math.abs(a); X += (cx / (6 * a)) * Math.abs(a); Y += (cy / (6 * a)) * Math.abs(a); }
+  });
+  return A ? [((lon0 + X / A / sc + 180) % 360 + 360) % 360 - 180, lat0 + Y / A] : rings[0][0];
+}
+function inside(pt, rings) {
+  return rings.some(r => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c; } return c; });
+}
+function drawCircle(it) {
+  circleLayer.clearLayers();
+  if (!curRow || curRow.dag !== "alti") return null;
+  const [x, y] = centreOf(it.rings || [it.footprint]);
+  const c = L.circle([y, x], {pane: "circlePane", radius: CIRCLE_KM * 1000, color: "#dc2626", weight: 1.6, opacity: .85, dashArray: "6 6", fill: false, interactive: false}).addTo(circleLayer);
+  L.circleMarker([y, x], {pane: "circlePane", radius: 2.5, color: "#dc2626", weight: 1, fillColor: "#dc2626", fillOpacity: 1, interactive: false}).addTo(circleLayer);
+  return c;
+}
+function zoomTo(it, j) {
+  let b = polys.get(it.id).getBounds();
+  const circ = drawCircle(it);
+  if (circ) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend(circ.getBounds());
+  if (j !== undefined) b = L.latLngBounds(b.getSouthWest(), b.getNorthEast()).extend([it.points[j].ref_lat, it.points[j].ref_lon]);
+  map.fitBounds(b.pad(0.5), {maxZoom: 12});
+}
+function select(id, j) {
+  if (selId) polys.get(selId).setStyle({color: "#0073e6", fillOpacity: 0.25});
+  const it = MD.items.find(i => i.id === id);
+  selId = id; selPt = j === undefined ? null : id + ":" + j;
+  const poly = polys.get(id); poly.setStyle({color: "#f59e0b", fillOpacity: 0.4}); poly.bringToFront();
+  const key = $("colour").value;
+  if (selPt && !markers.has(selPt)) drawPoints();
+  markers.forEach((m, mk) => {
+    const [mid, mj] = mk.split(":"), on = mk === selPt;
+    m.setStyle(markerStyle(key, MD.items.find(i => i.id === mid).points[+mj], on)); if (on) m.bringToFront();
+  });
+  renderPanel(it, j); zoomTo(it, j);
+}
+$("t-foot").onchange = e => e.target.checked ? footLayer.addTo(map) : footLayer.remove();
+$("t-pts").onchange = e => e.target.checked ? ptLayer.addTo(map) : ptLayer.remove();
+$("t-trail").onchange = e => e.target.checked ? trailLayer.addTo(map) : trailLayer.remove();
+$("t-circle").onchange = e => e.target.checked ? circleLayer.addTo(map) : circleLayer.remove();
+$("colour").onchange = drawPoints;
+$("limit").onchange = () => { LIMIT = $("limit").value === "all" ? Infinity : +$("limit").value; drawPoints(); };
+$("showall").onclick = deselect;
+
+apply();
+idle();
+</script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [],
+  "type": "Feature",
+  "id": "local_9034546874870fda194d3e89285c6b2ffa437b9a6990cdaf38a7f382f1a50946",
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          29.959702,
+          -40.132618
+        ],
+        [
+          30.027557,
+          -40.302834
+        ],
+        [
+          29.798409,
+          -40.357189
+        ],
+        [
+          29.731127,
+          -40.186836
+        ],
+        [
+          29.959702,
+          -40.132618
+        ]
+      ]
+    ]
+  },
+  "bbox": [
+    29.731127,
+    -40.357189,
+    30.027557,
+    -40.132618
+  ],
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2024-09-19T16:51:46Z",
+    "end_datetime": "2024-09-19T16:51:49Z",
+    "sarmatchup:sar_platform": "sentinel-1a",
+    "sarmatchup:sar_instrument_mode": "WV",
+    "sarmatchup:sar_product_type": "OCN",
+    "sarmatchup:sar_safe": "S1A_WV_OCN__2SSV_20240919T164638_20240919T165248_055736_06CEDA_F4F1.SAFE",
+    "sarmatchup:other_instrument": "HY-2D HSCAT",
+    "sarmatchup:other_type": "scatterometer",
+    "sarmatchup:other_geometry_type": "MultiPoint",
+    "sarmatchup:searching_window_hours": 0.5,
+    "sarmatchup:lib_version": "0.1.0",
+    "sarmatchup:n_coloc_points": 1,
+    "sarmatchup:delta_diff_time_minutes_min": 27.675,
+    "sarmatchup:delta_diff_time_minutes_max": 27.675,
+    "sarmatchup:imagette_index": 22,
+    "sarmatchup:measurement_name": "s1a-wv2-ocn-vv-20240919t165146-20240919t165149-055736-06ceda-022.nc",
+    "sarmatchup:polarization": "VV",
+    "sarmatchup:mapping_policy": "local_ocn_geolocation_to_manifest_frame",
+    "sarmatchup:matchups": [
+      {
+        "reference_asset": "reference_001",
+        "reference_file": "hscat_20240919_154333_hy_2d__16746_o_250_4002_ovw_l2.nc",
+        "reference_source": "HY-2D HSCAT",
+        "reference_version": "4002",
+        "reference_resolution": "25.0 km",
+        "sarmatchup:other_id": "hscat_20240919_154333_hy_2d__16746_o_250_4002_ovw_l2.nc",
+        "reference_geometry": {
+          "type": "MultiPoint",
+          "coordinates": [
+            [
+              29.99000000000001,
+              -40.260000000000005
+            ]
+          ]
+        },
+        "points": [
+          {
+            "record_id": "fcad051369fa244afc8b1e0ea695a6386c308ac1c1143654afa22e7ee2105eea",
+            "ref_row_0based": 1496,
+            "ref_cell_0based": 37,
+            "ref_time_utc": "2024-09-19T17:19:28.000000000Z",
+            "ref_lon": 29.99000000000001,
+            "ref_lat": -40.260000000000005,
+            "wind_speed": 10.77,
+            "wind_direction_to": 10.0,
+            "quality_flag": 0.0,
+            "ice_probability": 0.0,
+            "delta_diff_time_minutes": 27.675
+          }
+        ]
+      }
+    ]
+  },
+  "assets": {
+    "sar": {
+      "href": "file:///legacy/project/cersat/public/cache/project/mpc-sentinel1/data/esa/sentinel-1a/L2/WV/S1A_WV_OCN__2S/2024/263/S1A_WV_OCN__2SSV_20240919T164638_20240919T165248_055736_06CEDA_F4F1.SAFE/measurement/s1a-wv2-ocn-vv-20240919t165146-20240919t165149-055736-06ceda-022.nc",
+      "type": "application/x-netcdf",
+      "roles": [
+        "data"
+      ],
+      "title": "s1a-wv2-ocn-vv-20240919t165146-20240919t165149-055736-06ceda-022.nc"
+    },
+    "sar_manifest": {
+      "href": "file:///legacy/project/cersat/public/cache/project/mpc-sentinel1/data/esa/sentinel-1a/L2/WV/S1A_WV_OCN__2S/2024/263/S1A_WV_OCN__2SSV_20240919T164638_20240919T165248_055736_06CEDA_F4F1.SAFE/manifest.safe",
+      "type": "application/xml",
+      "roles": [
+        "metadata"
+      ],
+      "sarmatchup:sha256": "970909398fcc885ede22895774bd16692a34a61f7c185125c8bd6496b167ab45"
+    },
+    "reference_001": {
+      "href": "file:///legacy/project/cersat/public/provider/knmi/satellite/l2b/hy-2d/hscat/25km/data/2024/263/hscat_20240919_154333_hy_2d__16746_o_250_4002_ovw_l2.nc",
+      "type": "application/x-netcdf",
+      "roles": [
+        "data"
+      ],
+      "title": "hscat_20240919_154333_hy_2d__16746_o_250_4002_ovw_l2.nc",
+      "sarmatchup:sha256": "4798e964d7833a4ba2db07bd110caa5660976cb6832d0c572c7e2ff26907fe56"
+    }
+  },
+  "links": []
+}

@@ -1,0 +1,80 @@
+"""Command line: ``soba_browser_matchups update`` rebuilds the page from the matchup run folders."""
+
+import argparse
+import filecmp
+import os
+import shutil
+import sys
+from importlib import resources
+
+from . import index, mapdata
+
+DEFAULT_ROOT = "/scale/project/lops-siam-sentinel1-workbench/data/ifremer/soba_matchups"
+DEFAULT_WEB = "/legacy/project/cersat/public/cache/public/http/sar_matchups"
+
+
+def _asset(name):
+    return resources.files("soba_browser_matchups").joinpath("assets", name)
+
+
+def sync_leaflet(web):
+    """Copy the bundled Leaflet folder to the web folder; a file that is already identical stays."""
+    source = _asset("leaflet")
+    for path in sorted(p for p in source.rglob("*") if p.is_file()):
+        relative = os.path.relpath(str(path), str(source))
+        target = os.path.join(web, "leaflet", relative)
+        if os.path.exists(target) and filecmp.cmp(str(path), target, shallow=False):
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(str(path), target + ".new")
+        os.replace(target + ".new", target)
+
+
+def update(root, web, force=False, log=print):
+    """Write the data files, then the page; return the exit code (0 when everything was written).
+
+    The data files come first, so the live page never points at a file that does not exist yet.
+    A matchup whose data file fails is reported and the page of the others is still published, but
+    the exit code is 1 so that a scheduler shows it. An empty tree or an unwritable web folder
+    stops before anything is changed.
+    """
+    if not os.path.isdir(root):
+        log("Root folder not found: %s" % root)
+        return 2
+    if not (os.path.isdir(web) and os.access(web, os.W_OK)):
+        log("Not a writable folder: %s" % web)
+        return 2
+    runs, skipped = index.collect(root)
+    if not runs:
+        log("No run found under %s; the page was not changed" % root)
+        return 2
+    sync_leaflet(web)
+    counts = mapdata.write_all(root, os.path.join(web, "data"), force=force, log=log)
+    log("data: %(written)d written (%(bytes)d bytes), %(up_to_date)d up to date, "
+        "%(empty)d without matches, %(failed)d failed" % counts)
+    page = index.render(_asset("template.html").read_text(encoding="utf-8"), runs)
+    target = os.path.join(web, "index.html")
+    with open(target + ".new", "w", encoding="utf-8") as stream:
+        stream.write(page)
+    os.chmod(target + ".new", 0o664)
+    os.replace(target + ".new", target)
+    log("page: %d matchups (%d with matches, %d items) written to %s"
+        % (len(runs), sum(1 for r in runs if r["items"]), sum(r["items"] for r in runs), target))
+    for name, reason in skipped[:10]:
+        log("skipped %s: %s" % (name, reason))
+    return 1 if counts["failed"] else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="soba_browser_matchups", description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    up = commands.add_parser("update", help="rebuild the data files and the page")
+    up.add_argument("--root", default=DEFAULT_ROOT, help="folder that holds scat/, swot/, alti/")
+    up.add_argument("--web", default=DEFAULT_WEB, help="folder served by the web server")
+    up.add_argument("--force", action="store_true", help="rewrite data files that are up to date")
+    args = parser.parse_args(argv)
+    return update(os.path.abspath(args.root), os.path.abspath(args.web), force=args.force)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

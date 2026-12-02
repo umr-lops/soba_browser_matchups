@@ -1,0 +1,39 @@
+# The image of the daily page update: Python 3 and this package, nothing else (no dependencies).
+Bootstrap: docker
+From: python:3.12-slim
+
+%files
+    pyproject.toml /opt/soba_browser_matchups/pyproject.toml
+    README.md /opt/soba_browser_matchups/README.md
+    LICENSE /opt/soba_browser_matchups/LICENSE
+    src /opt/soba_browser_matchups/src
+
+%post
+    set -eu
+    pip install --no-cache-dir /opt/soba_browser_matchups
+    rm -rf /opt/soba_browser_matchups /root/.cache
+    python -c 'import soba_browser_matchups'
+
+%environment
+    export PYTHONUNBUFFERED=1
+    export PYTHONDONTWRITEBYTECODE=1
+
+%runscript
+    exec soba_browser_matchups "$@"
+
+%test
+    set -eu
+    soba_browser_matchups --help
+    python -c 'from importlib import resources; r = resources.files("soba_browser_matchups").joinpath("assets"); assert r.joinpath("template.html").is_file() and r.joinpath("leaflet", "leaflet.js").is_file()'
+
+%labels
+    org.soba.tool soba_browser_matchups
+    org.soba.source https://github.com/umr-lops/soba_browser_matchups
+
+%help
+    Build from the repository root (internet access required):
+        apptainer build soba_browser_matchups.sif apptainer.def
+
+    Update the page from the matchup run folders (bind the matchups read-only, the web folder writable):
+        apptainer exec --bind /scale:/scale:ro --bind <web folder>:<web folder> \\
+            soba_browser_matchups.sif soba_browser_matchups update --root <matchups> --web <web folder>
