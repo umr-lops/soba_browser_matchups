@@ -80,6 +80,7 @@ def test_products_carry_their_product_name_and_the_path_stays_the_folder(tree):
     add_run(tree, "alti/cmems/2026-11-22/ocn/wv")
     add_run(tree, "alti/cmems/2026-11-23")
     add_run(tree, "alti/cci/2026-11-23/ocn/wv")
+    add_run(tree, "alti/c3s/2026-11-23/ocn/wv")
     add_run(tree, "swot/d0/2026-11-23/ocn/iw")
     runs, _ = index.collect(str(tree))
     by_path = {r["path"]: r for r in runs}
@@ -87,6 +88,7 @@ def test_products_carry_their_product_name_and_the_path_stays_the_folder(tree):
     assert by_path["alti/cmems/2026-11-23"]["product"] == "cmems-alti-l3-vavh"
     assert by_path["alti/cci/2026-11-11"]["product"] == "cci-seatstate_alti_l2p-v5"
     assert by_path["alti/cci/2026-11-23/ocn/wv"]["product"] == "cci-seatstate_alti_l2p-v5"
+    assert by_path["alti/c3s/2026-11-23/ocn/wv"]["product"] == "c3s-wave-l2p-interim"
     assert by_path["swot/d0/2026-11-20/ocn/wv"]["product"] == "swot_d0"
     assert by_path["swot/d0/2026-11-23/ocn/iw"]["product"] == "swot_d0"
     # a scatterometer product is not renamed; a name is mapped only under its own reference

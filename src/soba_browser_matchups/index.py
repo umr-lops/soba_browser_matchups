@@ -43,6 +43,7 @@ DAGS = {"scat": None, "swot": "podaac-swot-karin-l2-windwave", "alti": None}
 PRODUCT_NAMES = {
     ("alti", "cmems"): "cmems-alti-l3-vavh",
     ("alti", "cci"): "cci-seatstate_alti_l2p-v5",
+    ("alti", "c3s"): "c3s-wave-l2p-interim",
     ("swot", "d0"): "swot_d0",
     ("swot", "d2"): "swot_d2",
 }
