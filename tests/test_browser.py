@@ -251,3 +251,20 @@ def test_the_page_has_a_reference_select_that_keeps_only_the_imagettes_both_matc
     assert 'id="co-sel"' in page and "Also matched by" in page
     assert "coVisible" in page and "coHits" in page and 'on("click", () => select(id))' in page
     assert "Nearest points between the two references" not in page and "median" not in page.lower()
+
+
+def test_buoy_runs_are_read_and_the_page_knows_the_reference_and_the_wave_height(tree, tmp_path):
+    add_run(tree, "buoy/ndbc_tao_cmems/2026-12-08/ocn/wv", product_type="OCN", sar_mode="WV")
+    add_run(tree, "buoy/wv_cmems-cersat/2026-12-08/ocn/wv", product_type="OCN", sar_mode="WV")
+    runs, skipped = index.collect(str(tree))
+    buoys = {r["path"]: r for r in runs if r["dag"] == "buoy"}
+    assert skipped == [] and len(buoys) == 2
+    row = buoys["buoy/wv_cmems-cersat/2026-12-08/ocn/wv"]
+    assert (row["product"], row["day"], row["type"], row["mode"]) == (
+        "wv_cmems-cersat",
+        "2026-12-08",
+        "OCN",
+        "WV",
+    )
+    template = (Path(index.__file__).parent / "assets" / "template.html").read_text()
+    assert 'buoy: "Buoy"' in template and 'swh: "m"' in template

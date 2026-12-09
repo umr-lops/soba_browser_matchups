@@ -225,7 +225,7 @@ const DATA = JSON.parse(document.getElementById("data").textContent);
 const matchups = DATA.runs.filter(r => r.items > 0);
 const PAGE = 20;
 const $ = id => document.getElementById(id);
-const DAG_LABEL = {scat: "Scatterometer", swot: "SWOT KaRIn", alti: "Altimeter"};
+const DAG_LABEL = {scat: "Scatterometer", swot: "SWOT KaRIn", alti: "Altimeter", buoy: "Buoy"};
 const fmt = n => n.toLocaleString("en-US");
 const when = t => t ? String(t).slice(0, 16).replace("T", " ") : "";
 let sortKey = "day", sortDesc = true, page = 0, filtered = [], selectedPath = null;
@@ -294,7 +294,7 @@ tbody.addEventListener("click", e => {
 // ---- bar chart: Items available over time, following the filters ----
 // One colour per category, used by the chart, the table and the map: each reference type has a colour
 // family, each product a shade of it; each SAR product type has its own colour.
-const FAM = {scat: ["#0a5fb4", "#0a4f94"], swot: ["#e0a100", "#8a6200"], alti: ["#2e8b57", "#1d6b42"]};
+const FAM = {scat: ["#0a5fb4", "#0a4f94"], swot: ["#e0a100", "#8a6200"], alti: ["#2e8b57", "#1d6b42"], buoy: ["#8e5ea2", "#6b3f80"]};
 const TYPEC = {OCN: "#475569", SLC: "#7b4fb0", GRD: "#b0702f"};
 const prodDag = {}; matchups.forEach(r => prodDag[r.product] = r.dag);
 const prodList = {};
@@ -393,7 +393,7 @@ function ramp(t) {
 }
 const UNITS = {wind_speed: "m/s", WIND_SPEED: "m/s", wind_speed_karin: "m/s", wind_direction_to: "°", sar_incidence_angle: "°", sar_elevation_angle: "°",
   sar_ground_heading: "°", sar_ground_heading_uncertainty: "°", sar_distance_to_coast: "km", delta_diff_time_minutes: "min",
-  swh_karin: "m", VAVH: "m", VAVH_UNFILTERED: "m"};
+  swh_karin: "m", VAVH: "m", VAVH_UNFILTERED: "m", swh: "m", vhm0: "m"};
 const NAMES = {delta_diff_time_minutes: "time difference", wind_direction_to: "wind direction", ref_time_utc: "time (UTC)", ref_lon: "longitude", ref_lat: "latitude",
   sar_ground_heading_uncertainty: "heading uncertainty", sar_distance_to_coast: "distance to coast", record_id: "record id", ref_file: "reference file"};
 const label = k => NAMES[k] || k.replace(/^sar_/, "").replace(/_/g, " ");
@@ -552,7 +552,7 @@ function openMap(data) {
   const rank = k => k.startsWith("sar_") ? 1 : k.startsWith("delta") ? 2 : 0;
   const fields = [...seen].sort((a, b) => rank(a) - rank(b));
   $("colour").innerHTML = fields.map(k => `<option value="${k}">${label(k)}${unit(k) ? " (" + unit(k).trim() + ")" : ""}</option>`).join("");
-  const pref = ["wind_speed", "swh_karin", "VAVH"].find(k => fields.includes(k)) || fields[0];
+  const pref = ["wind_speed", "swh_karin", "VAVH", "swh"].find(k => fields.includes(k)) || fields[0];
   if (pref) $("colour").value = pref;
   MD.items.forEach(it => {
     const poly = L.polygon((it.rings || [it.footprint]).map(r => [r.map(([x, y]) => [y, x])]), {pane: "footPane", color: "#0073e6", weight: 1.5, fillOpacity: 0.25});

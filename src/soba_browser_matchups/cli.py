@@ -69,7 +69,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="soba_browser_matchups", description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     up = commands.add_parser("update", help="rebuild the data files and the page")
-    up.add_argument("--root", default=DEFAULT_ROOT, help="folder that holds scat/, swot/, alti/")
+    up.add_argument("--root", default=DEFAULT_ROOT, help="folder that holds scat/, swot/, alti/, buoy/")
     up.add_argument("--web", default=DEFAULT_WEB, help="folder served by the web server")
     up.add_argument("--force", action="store_true", help="rewrite data files that are up to date")
     args = parser.parse_args(argv)
