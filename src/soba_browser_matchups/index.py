@@ -8,6 +8,10 @@ layout in use is read:
     <reference>/<product>/<ocn|slc|grd>/<mode>/<day>
     <reference>/<product>/<day>                             the oldest runs
 
+A mission folder may come first: ``s1/`` for Sentinel-1 or ``rcm/`` for the RADARSAT Constellation
+Mission. A run with none is Sentinel-1. An RCM run ends in ``<grd|slc>/<beam>``, and its beam
+(``sc50ma``) is the mode shown.
+
 ``render(template, runs)`` writes the rows into the data block of the page template.
 """
 
@@ -47,6 +51,9 @@ PRODUCT_NAMES = {
     ("swot", "d0"): "swot_d0",
     ("swot", "d2"): "swot_d2",
 }
+# The mission folders that may come first below the root; a path without one is Sentinel-1.
+MISSIONS = {"s1", "rcm"}
+TYPES = ("ocn", "slc", "grd")
 # Folder levels that name the SAR product type or mode, not the reference product. The tree is
 # <reference>/<product>/<ocn|slc>/<mode>/<day>; runs written before it have no such levels.
 LEVELS = {"ocn", "slc", "grd", "wv", "iw", "ew", "sm"}
@@ -66,12 +73,21 @@ def describe(root, folder):
     """Return the row of one run, or (None, reason) when its path or manifest is unusable."""
     relative = os.path.relpath(folder, root).replace(os.sep, "/")
     parts = relative.split("/")
+    mission = "s1"
+    if parts[0] in MISSIONS:
+        mission, parts = parts[0], parts[1:]
     # The first date below the reference folder is the matched day; what follows it may only be
     # the product type and the SAR mode.
     days = [i for i, p in enumerate(parts) if i > 0 and DAYS.fullmatch(p)]
-    if parts[0] not in DAGS or not days or any(p not in LEVELS for p in parts[days[0] + 1 :]):
-        return None, "path is not <reference>/.../<day>[/<type>/<mode>]"
-    before, day, after = parts[1 : days[0]], parts[days[0]], parts[days[0] + 1 :]
+    after = parts[days[0] + 1 :] if days else []
+    # An RCM run ends in <grd|slc>/<beam>, and its beam is any folder name.
+    if mission == "rcm":
+        after_ok = len(after) <= 2 and (not after or after[0] in TYPES)
+    else:
+        after_ok = all(p in LEVELS for p in after)
+    if parts[0] not in DAGS or not days or not after_ok:
+        return None, "path is not [<mission>/]<reference>/.../<day>[/<type>/<mode>]"
+    before, day = parts[1 : days[0]], parts[days[0]]
     try:
         with open(os.path.join(folder, "manifest.json")) as stream:
             manifest = json.load(stream)
@@ -81,22 +97,26 @@ def describe(root, folder):
     product = "/".join(p for p in before if p not in LEVELS) or DAGS[parts[0]]
     product = PRODUCT_NAMES.get((parts[0], product), product)
     in_path = [p for p in before + after if p in LEVELS]
+    beam = after[1] if mission == "rcm" and len(after) == 2 else None
     coast = manifest.get("distance_to_coast")
     return (
         {
+            "mission": mission,
             "dag": parts[0],
             "product": product,
             "day": day,
             # Manifests written before product_type existed are OCN.
             "type": str(
-                recipe.get("product_type") or next((p for p in in_path if p in ("ocn", "slc", "grd")), "ocn")
+                recipe.get("product_type") or next((p for p in in_path if p in TYPES), "ocn")
             ).upper(),
             "mode": str(
-                manifest.get("sar_mode")
+                beam
+                or manifest.get("sar_mode")
                 or recipe.get("sar_mode")
-                or next((p for p in in_path if p not in ("ocn", "slc", "grd")), "wv")
+                or next((p for p in in_path if p not in TYPES), "wv" if mission == "s1" else "")
             ).upper(),
-            "missions": sorted(recipe.get("sar_missions") or []),
+            # The satellites of the run (S1A, S1C, ...); "mission" above is the programme.
+            "satellites": sorted(recipe.get("sar_missions") or []),
             "items": int(manifest.get("stac_items") or 0),
             "points": int(manifest.get("matchup_imagette_cell_rows") or 0),
             "generated": manifest.get("created_utc"),
