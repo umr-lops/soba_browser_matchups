@@ -36,7 +36,7 @@ function loadMap(row) {
 BANNER = re.compile(r'<div class="placeholder">.*?</div>\s*', re.S)
 DAYS = re.compile(r"\d{4}-\d{2}-\d{2}")
 # Reference type of the first folder below the root, and the product label when the path has none.
-DAGS = {"scat": None, "swot": "podaac-swot-karin-l2-windwave", "alti": None}
+DAGS = {"scat": None, "swot": "podaac-swot-karin-l2-windwave", "alti": None, "buoy": None}
 # The product name shown in the page, for the folders that name a collection and not the product:
 # (reference, folder) -> name. The folder stays the path of the matchup (the data file is named after
 # it); scatterometer folders (hscat_hy-2b_25km, ...) are already the product and are left as they are.
