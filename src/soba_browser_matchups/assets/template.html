@@ -143,7 +143,7 @@
     <span><b>Project:</b> SOBA (SAR Ocean Benchmarks Analysis) ESA project</span>
     <span><b>Tool:</b> <a href="https://github.com/umr-lops/soba_matchups" target="_blank" rel="noopener"><code>soba_matchups</code></a></span>
   </div>
-  <div class="spec-scope"><b>Scope.</b> Sentinel-1 and reference matchups available on Datarmor, stored as STAC Items (one per SAR imagette). Filter by reference, product, SAR product type, mode and mission, then click a row to see its SAR footprints and reference points on the map.</div>
+  <div class="spec-scope"><b>Scope.</b> Sentinel-1 and RADARSAT Constellation (RCM) matchups with their references, available on Datarmor, stored as STAC Items (one per SAR imagette). Filter by mission, reference, product, SAR product type, mode (the beam for RCM) and satellite, then click a row to see its SAR footprints and reference points on the map.</div>
   <!--PLACEHOLDER-->
 
   <h2>Overview</h2>
@@ -154,7 +154,7 @@
     <div class="charttools">
       <label>Group by <select id="c-gran"><option value="day">day</option><option value="week">week</option><option value="month" selected>month</option></select></label>
       <label>Count <select id="c-metric"><option value="items">STAC Items</option><option value="points">matched points</option></select></label>
-      <label>Stack by <select id="c-stack"><option value="product">reference product</option><option value="dag">reference type</option><option value="type">SAR product type</option></select></label>
+      <label>Stack by <select id="c-stack"><option value="product">reference product</option><option value="dag">reference type</option><option value="type">SAR product type</option><option value="mission">mission</option></select></label>
     </div>
     <div id="chart"><div id="tip"></div></div>
     <div class="chartlegend" id="c-legend"></div>
@@ -184,11 +184,12 @@
 
   <h2 id="browse">Browse matchups</h2>
   <div class="filters">
+    <label>Mission<select id="f-mission"></select></label>
     <label>Reference type<select id="f-dag"></select></label>
     <label>Reference product<select id="f-product"></select></label>
     <label>SAR product type<select id="f-type"></select></label>
     <label>SAR mode<select id="f-mode"></select></label>
-    <label>SAR mission<select id="f-mission"></select></label>
+    <label>SAR satellite<select id="f-satellite"></select></label>
     <label>Day from<input type="date" id="f-from"></label>
     <label>Day to<input type="date" id="f-to"></label>
     <label>Search<input type="text" id="f-q" placeholder="product, day, path"></label>
@@ -201,8 +202,8 @@
   <div class="tablewrap">
   <table class="overview-table" id="matchups">
     <thead><tr>
-      <th data-k="day">Day</th><th data-k="dag">Reference</th><th data-k="product">Product</th>
-      <th data-k="type">SAR type</th><th data-k="mode">Mode</th><th data-k="missions">Missions</th>
+      <th data-k="day">Day</th><th data-k="mission">Mission</th><th data-k="dag">Reference</th><th data-k="product">Product</th>
+      <th data-k="type">SAR type</th><th data-k="mode">Mode</th><th data-k="satellites">Satellites</th>
       <th data-k="items" class="num">Items</th><th data-k="points" class="num">Points</th><th data-k="generated">Last generated</th>
     </tr></thead>
     <tbody></tbody>
@@ -225,7 +226,8 @@ const DATA = JSON.parse(document.getElementById("data").textContent);
 const matchups = DATA.runs.filter(r => r.items > 0);
 const PAGE = 20;
 const $ = id => document.getElementById(id);
-const DAG_LABEL = {scat: "Scatterometer", swot: "SWOT KaRIn", alti: "Altimeter", buoy: "Buoy"};
+// Labels of the reference types, and of the missions (the programme: Sentinel-1 or RCM).
+const DAG_LABEL = {scat: "Scatterometer", swot: "SWOT KaRIn", alti: "Altimeter", buoy: "Buoy", s1: "Sentinel-1", rcm: "RADARSAT Constellation (RCM)"};
 const fmt = n => n.toLocaleString("en-US");
 const when = t => t ? String(t).slice(0, 16).replace("T", " ") : "";
 let sortKey = "day", sortDesc = true, page = 0, filtered = [], selectedPath = null;
@@ -237,17 +239,17 @@ const uniq = key => [...new Set(matchups.flatMap(r => Array.isArray(r[key]) ? r[
 function fill(id, values, label) {
   $(id).innerHTML = `<option value="">All ${label}</option>` + values.map(v => `<option value="${v}">${DAG_LABEL[v] || v}</option>`).join("");
 }
-fill("f-dag", uniq("dag"), "types"); fill("f-product", uniq("product"), "products");
-fill("f-type", uniq("type"), "types"); fill("f-mode", uniq("mode"), "modes"); fill("f-mission", uniq("missions"), "missions");
+fill("f-mission", uniq("mission"), "missions"); fill("f-dag", uniq("dag"), "types"); fill("f-product", uniq("product"), "products");
+fill("f-type", uniq("type"), "types"); fill("f-mode", uniq("mode"), "modes"); fill("f-satellite", uniq("satellites"), "satellites");
 const days = matchups.map(r => r.day).sort();
 $("f-from").min = $("f-to").min = days[0]; $("f-from").max = $("f-to").max = days[days.length - 1];
 
 function apply() {
   const v = id => $(id).value, q = v("f-q").trim().toLowerCase();
   filtered = matchups.filter(r =>
-    (!v("f-dag") || r.dag === v("f-dag")) && (!v("f-product") || r.product === v("f-product")) &&
+    (!v("f-mission") || r.mission === v("f-mission")) && (!v("f-dag") || r.dag === v("f-dag")) && (!v("f-product") || r.product === v("f-product")) &&
     (!v("f-type") || r.type === v("f-type")) && (!v("f-mode") || r.mode === v("f-mode")) &&
-    (!v("f-mission") || r.missions.includes(v("f-mission"))) &&
+    (!v("f-satellite") || r.satellites.includes(v("f-satellite"))) &&
     (!v("f-from") || r.day >= v("f-from")) && (!v("f-to") || r.day <= v("f-to")) &&
     (!q || (r.product + " " + r.day + " " + r.path).toLowerCase().includes(q)));
   const k = sortKey, s = sortDesc ? -1 : 1;
@@ -262,10 +264,10 @@ function render() {
   page = Math.min(page, pages - 1);
   const rows = filtered.slice(page * PAGE, (page + 1) * PAGE);
   $("matchups").tBodies[0].innerHTML = rows.length ? rows.map((r, i) => `
-    <tr class="row${r.path === selectedPath ? " sel" : ""}" data-i="${page * PAGE + i}"><td>${r.day}</td><td>${refPill(r.dag)}</td><td>${prodDot(r.product)}</td>
-    <td><span class="tag ${r.type.toLowerCase()}">${r.type}</span></td><td>${r.mode}</td><td>${r.missions.join(", ")}</td>
+    <tr class="row${r.path === selectedPath ? " sel" : ""}" data-i="${page * PAGE + i}"><td>${r.day}</td><td>${DAG_LABEL[r.mission] || r.mission}</td><td>${refPill(r.dag)}</td><td>${prodDot(r.product)}</td>
+    <td><span class="tag ${r.type.toLowerCase()}">${r.type}</span></td><td>${r.mode}</td><td>${r.satellites.join(", ")}</td>
     <td class="num">${fmt(r.items)}</td><td class="num">${fmt(r.points)}</td><td>${when(r.generated)}</td></tr>`).join("")
-    : `<tr><td colspan="9" class="empty">No matchup for these filters.</td></tr>`;
+    : `<tr><td colspan="10" class="empty">No matchup for these filters.</td></tr>`;
   $("count").textContent = `${fmt(filtered.length)} matchups, ${fmt(filtered.reduce((a, r) => a + r.items, 0))} Items, ${fmt(filtered.reduce((a, r) => a + r.points, 0))} points`;
   $("page").textContent = `page ${page + 1} of ${pages}`;
   $("prev").disabled = page === 0; $("next").disabled = page >= pages - 1;
@@ -276,7 +278,7 @@ function render() {
 document.querySelectorAll("#matchups th").forEach(th => th.addEventListener("click", () => {
   sortDesc = sortKey === th.dataset.k ? !sortDesc : false; sortKey = th.dataset.k; apply();
 }));
-["f-dag", "f-product", "f-type", "f-mode", "f-mission", "f-from", "f-to"].forEach(id => $(id).addEventListener("change", apply));
+["f-mission", "f-dag", "f-product", "f-type", "f-mode", "f-satellite", "f-from", "f-to"].forEach(id => $(id).addEventListener("change", apply));
 $("f-q").addEventListener("input", apply);
 $("prev").onclick = () => { page--; render(); }; $("next").onclick = () => { page++; render(); };
 $("reset").onclick = () => {
@@ -296,6 +298,7 @@ tbody.addEventListener("click", e => {
 // family, each product a shade of it; each SAR product type has its own colour.
 const FAM = {scat: ["#0a5fb4", "#0a4f94"], swot: ["#e0a100", "#8a6200"], alti: ["#2e8b57", "#1d6b42"], buoy: ["#8e5ea2", "#6b3f80"]};
 const TYPEC = {OCN: "#475569", SLC: "#7b4fb0", GRD: "#b0702f"};
+const MISSIONC = {s1: "#0f4c81", rcm: "#c2410c"};
 const prodDag = {}; matchups.forEach(r => prodDag[r.product] = r.dag);
 const prodList = {};
 Object.keys(prodDag).sort().forEach(p => (prodList[prodDag[p]] = prodList[prodDag[p]] || []).push(p));
@@ -310,6 +313,7 @@ function prodColour(p) {
 function catColour(stack, name) {
   if (stack === "dag") return (FAM[name] || ["#6c757d"])[0];
   if (stack === "type") return TYPEC[name] || "#6c757d";
+  if (stack === "mission") return MISSIONC[name] || "#6c757d";
   return prodColour(name);
 }
 const refPill = d => { const f = FAM[d] || ["#6c757d", "#4b5563"]; return `<span class="pill" style="background:${f[0]}1f;color:${f[1]}"><i style="background:${f[0]}"></i>${DAG_LABEL[d] || d}</span>`; };
@@ -670,7 +674,7 @@ function colocCandidates(it) {
   const t0 = Date.parse(it.properties.start_datetime) - CO_PAD_H * 36e5, t1 = Date.parse(it.properties.end_datetime) + CO_PAD_H * 36e5;
   const days = new Set([curRow.day]);
   for (let t = t0; t <= t1 + 864e5; t += 864e5) if (t <= t1 || dayOf(t) === dayOf(t1)) days.add(dayOf(t));
-  return matchups.filter(r => r.path !== curRow.path && r.type === curRow.type && r.mode === curRow.mode && r.items > 0 && days.has(r.day));
+  return matchups.filter(r => r.path !== curRow.path && r.mission === curRow.mission && r.type === curRow.type && r.mode === curRow.mode && r.items > 0 && days.has(r.day));
 }
 function clearColoc() { coloc = null; if (coLayer) coLayer.clearLayers(); }
 function loadCo(row) {
@@ -778,7 +782,7 @@ const coColour = () => coAll.sel === "any" ? CO_ANY : coAll.sel === "all" ? CO_A
 const coLabel = () => coAll.sel === "any" ? "another reference" : coAll.sel === "all" ? "every other reference" : coAll.sel;
 function baseStyle() { return coActive() ? {color: coColour(), fillOpacity: .4, weight: 2.4} : {color: "#0073e6", fillOpacity: 0.25, weight: 1.5}; }
 function allCandidates(row) {
-  return matchups.filter(r => r.path !== row.path && r.product !== row.product && r.type === row.type && r.mode === row.mode && r.items > 0
+  return matchups.filter(r => r.path !== row.path && r.mission === row.mission && r.product !== row.product && r.type === row.type && r.mode === row.mode && r.items > 0
     && Math.abs(Date.parse(r.day) - Date.parse(row.day)) <= 864e5);
 }
 const coProducts = row => [...new Set(allCandidates(row).map(r => r.product))].sort();

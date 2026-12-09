@@ -268,3 +268,48 @@ def test_buoy_runs_are_read_and_the_page_knows_the_reference_and_the_wave_height
     )
     template = (Path(index.__file__).parent / "assets" / "template.html").read_text()
     assert 'buoy: "Buoy"' in template and 'swh: "m"' in template
+
+
+def test_a_mission_folder_gives_the_mission_and_an_rcm_beam_is_the_mode(tree):
+    add_run(tree, "s1/alti/c3s/2026-12-08/ocn/wv", product_type="OCN", sar_mode="WV")
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2026-12-08/grd/sc50ma", sar_missions=["RCM1", "RCM2"])
+    add_run(tree, "rcm/buoy/wv_cmems-cersat/2026-12-09/slc/sc30mb", sar_missions=["RCM3"])
+    runs, skipped = index.collect(str(tree))
+    by_path = {r["path"]: r for r in runs}
+    assert skipped == []
+    # No mission folder means Sentinel-1, so the older layouts are read as before.
+    assert by_path["alti/cci/2026-11-11"]["mission"] == "s1"
+    assert by_path["swot/d0/2026-11-20/ocn/wv"]["mission"] == "s1"
+    s1 = by_path["s1/alti/c3s/2026-12-08/ocn/wv"]
+    assert (s1["mission"], s1["dag"], s1["product"], s1["mode"]) == (
+        "s1",
+        "alti",
+        "c3s-wave-l2p-interim",
+        "WV",
+    )
+    rcm = by_path["rcm/scat/hscat_hy-2b_25km/2026-12-08/grd/sc50ma"]
+    assert (rcm["mission"], rcm["type"], rcm["mode"], rcm["day"]) == (
+        "rcm",
+        "GRD",
+        "SC50MA",
+        "2026-12-08",
+    )
+    # The satellites of the run are their own field, not the mission.
+    assert rcm["satellites"] == ["RCM1", "RCM2"] and "missions" not in rcm
+    buoy = by_path["rcm/buoy/wv_cmems-cersat/2026-12-09/slc/sc30mb"]
+    assert (buoy["dag"], buoy["type"], buoy["mode"]) == ("buoy", "SLC", "SC30MB")
+
+
+def test_an_rcm_run_with_an_unknown_ending_is_still_left_out(tree):
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2026-12-08/grd/sc50ma/extra")
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2026-12-08/xyz/sc50ma")
+    runs, skipped = index.collect(str(tree))
+    assert len(skipped) == 2 and all("rcm/" in path for path, _ in skipped)
+    assert not [r for r in runs if r["mission"] == "rcm"]
+
+
+def test_the_page_has_a_mission_filter_and_the_satellite_filter_is_renamed(tmp_path, tree):
+    template = (Path(index.__file__).parent / "assets" / "template.html").read_text()
+    assert 'id="f-mission"' in template and 'id="f-satellite"' in template
+    assert "r.satellites.includes" in template and "r.missions" not in template
+    assert "r.mission === curRow.mission" in template  # co-located matchups stay in one mission
