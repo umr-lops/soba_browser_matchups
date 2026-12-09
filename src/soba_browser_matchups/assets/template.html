@@ -224,6 +224,12 @@
 const DATA = JSON.parse(document.getElementById("data").textContent);
 // Only matchups with results are listed; a day with no match is not a result.
 const matchups = DATA.runs.filter(r => r.items > 0);
+if (DATA.rcm_since) {
+  const note = document.createElement("div");
+  note.className = "spec-scope";
+  note.innerHTML = "<b>RCM.</b> Only the RCM runs from " + DATA.rcm_since + " on are listed: the RCM archive holds too many runs for one page.";
+  document.querySelector(".spec-scope").after(note);
+}
 const PAGE = 20;
 const $ = id => document.getElementById(id);
 // Labels of the reference types, and of the missions (the programme: Sentinel-1 or RCM).

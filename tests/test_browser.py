@@ -313,3 +313,54 @@ def test_the_page_has_a_mission_filter_and_the_satellite_filter_is_renamed(tmp_p
     assert 'id="f-mission"' in template and 'id="f-satellite"' in template
     assert "r.satellites.includes" in template and "r.missions" not in template
     assert "r.mission === curRow.mission" in template  # co-located matchups stay in one mission
+
+
+def test_rcm_days_limit_the_rcm_walk_and_leave_the_other_missions_whole(tree, tmp_path):
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2026-11-01/grd/sc50ma")
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2026-12-05/grd/sc50ma")
+    add_run(tree, "rcm/alti/cci/2026-12-08/slc/sc30mb")
+    add_run(tree, "s1/alti/c3s/2026-11-02/ocn/wv", product_type="OCN", sar_mode="WV")
+    # An old RCM manifest that cannot be read would make the run fail or be skipped: it must
+    # not even be opened.
+    old = tree / "rcm/scat/hscat_hy-2b_25km/2026-11-01/grd/sc50ma/manifest.json"
+    old.write_text("{ not json")
+    everything = {p for p in index.find_runs(str(tree))}
+    limited = {os.path.relpath(p, tree) for p in index.find_runs(str(tree), "2026-12-01")}
+    assert "rcm/scat/hscat_hy-2b_25km/2026-11-01/grd/sc50ma" in {os.path.relpath(p, tree) for p in everything}
+    assert limited >= {
+        "rcm/scat/hscat_hy-2b_25km/2026-12-05/grd/sc50ma",
+        "rcm/alti/cci/2026-12-08/slc/sc30mb",
+        "s1/alti/c3s/2026-11-02/ocn/wv",  # an old Sentinel-1 day is still there
+        "alti/cci/2026-11-11",  # and so is a run with no mission folder
+    }
+    assert "rcm/scat/hscat_hy-2b_25km/2026-11-01/grd/sc50ma" not in limited
+    runs, skipped = index.collect(str(tree), "2026-12-01")
+    assert skipped == [] and not [r for r in runs if r["mission"] == "rcm" and r["day"] < "2026-12-01"]
+    assert len([r for r in runs if r["mission"] == "rcm"]) == 2
+
+
+def test_the_data_files_follow_the_same_limit_and_the_page_says_so(tmp_path, tree):
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2020-01-01/grd/sc50ma")
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    add_run(tree, f"rcm/scat/hscat_hy-2b_25km/{today}/grd/sc50ma")
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.update(str(tree), str(web), log=lambda m: None, rcm_days=30) == 0
+    written = {os.path.relpath(p, web / "data") for p in (web / "data").rglob("*.json")}
+    assert f"rcm/scat/hscat_hy-2b_25km/{today}/grd/sc50ma.json" in written
+    assert not any("2020-01-01" in w for w in written)
+    assert any(w.startswith("scat/") for w in written)  # the Sentinel-1 data is all there
+    page = (web / "index.html").read_text()
+    assert '"rcm_since":"' in page and "Only the RCM runs from" in page
+    # without the option nothing is limited and the page says nothing about it
+    web2 = tmp_path / "web2"
+    web2.mkdir()
+    assert cli.update(str(tree), str(web2), log=lambda m: None) == 0
+    assert any("2020-01-01" in str(p) for p in (web2 / "data").rglob("*.json"))
+    assert '"rcm_since"' not in (web2 / "index.html").read_text()
+
+
+def test_the_command_line_takes_rcm_days(tmp_path, tree, capsys):
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.main(["update", "--root", str(tree), "--web", str(web), "--rcm-days", "7"]) == 0
