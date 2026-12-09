@@ -1,6 +1,7 @@
 """Command line: ``soba_browser_matchups update`` rebuilds the page from the matchup run folders."""
 
 import argparse
+import datetime
 import filecmp
 import os
 import shutil
@@ -30,13 +31,16 @@ def sync_leaflet(web):
         os.replace(target + ".new", target)
 
 
-def update(root, web, force=False, log=print):
+def update(root, web, force=False, log=print, rcm_days=None):
     """Write the data files, then the page; return the exit code (0 when everything was written).
 
     The data files come first, so the live page never points at a file that does not exist yet.
     A matchup whose data file fails is reported and the page of the others is still published, but
     the exit code is 1 so that a scheduler shows it. An empty tree or an unwritable web folder
     stops before anything is changed.
+
+    rcm_days limits the rcm mission to its last days (counted back from today, UTC); None reads
+    every day. The other missions are always read in full.
     """
     if not os.path.isdir(root):
         log("Root folder not found: %s" % root)
@@ -44,15 +48,19 @@ def update(root, web, force=False, log=print):
     if not (os.path.isdir(web) and os.access(web, os.W_OK)):
         log("Not a writable folder: %s" % web)
         return 2
-    runs, skipped = index.collect(root)
+    since = None
+    if rcm_days:
+        since = (datetime.datetime.now(datetime.timezone.utc).date()
+                 - datetime.timedelta(days=rcm_days)).isoformat()
+    runs, skipped = index.collect(root, since)
     if not runs:
         log("No run found under %s; the page was not changed" % root)
         return 2
     sync_leaflet(web)
-    counts = mapdata.write_all(root, os.path.join(web, "data"), force=force, log=log)
+    counts = mapdata.write_all(root, os.path.join(web, "data"), force=force, log=log, rcm_since=since)
     log("data: %(written)d written (%(bytes)d bytes), %(up_to_date)d up to date, "
         "%(empty)d without matches, %(failed)d failed" % counts)
-    page = index.render(_asset("template.html").read_text(encoding="utf-8"), runs)
+    page = index.render(_asset("template.html").read_text(encoding="utf-8"), runs, since)
     target = os.path.join(web, "index.html")
     with open(target + ".new", "w", encoding="utf-8") as stream:
         stream.write(page)
@@ -72,8 +80,14 @@ def main(argv=None):
     up.add_argument("--root", default=DEFAULT_ROOT, help="folder that holds scat/, swot/, alti/, buoy/")
     up.add_argument("--web", default=DEFAULT_WEB, help="folder served by the web server")
     up.add_argument("--force", action="store_true", help="rewrite data files that are up to date")
+    up.add_argument(
+        "--rcm-days", type=int, default=None, metavar="N",
+        help="show only the last N days of the rcm mission (default: every day)",
+    )
     args = parser.parse_args(argv)
-    return update(os.path.abspath(args.root), os.path.abspath(args.web), force=args.force)
+    return update(
+        os.path.abspath(args.root), os.path.abspath(args.web), force=args.force, rcm_days=args.rcm_days
+    )
 
 
 if __name__ == "__main__":

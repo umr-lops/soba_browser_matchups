@@ -18,6 +18,8 @@ matchups.
 import json
 import os
 
+from . import index
+
 # Point fields the page does not use, left out to keep the files small.
 DROP = {"record_id"}
 
@@ -116,23 +118,22 @@ def build_one(folder, target):
     return os.path.getsize(target)
 
 
-def find_matchups(root):
-    """Yield the folder of every matchup below root; replaced and temporary folders are left out."""
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if ".replaced-" not in d and not d.startswith(".soba-")]
-        if "manifest.json" in files:
-            dirs[:] = []
-            yield folder
+def find_matchups(root, rcm_since=None):
+    """Yield the folder of every matchup below root; replaced and temporary folders are left out.
+
+    The walk is the page's own (index.find_runs), with the same rcm_since limit.
+    """
+    return index.find_runs(root, rcm_since)
 
 
-def write_all(root, out, only="", force=False, log=print):
+def write_all(root, out, only="", force=False, log=print, rcm_since=None):
     """Write the data file of every matchup below root that needs one.
 
     Return a dict of counts: written, bytes, up_to_date, empty, failed. A matchup that fails is
     reported through ``log`` and the others are still written.
     """
     counts = {"written": 0, "bytes": 0, "up_to_date": 0, "empty": 0, "failed": 0}
-    for folder in sorted(find_matchups(root)):
+    for folder in sorted(find_matchups(root, rcm_since)):
         relative = os.path.relpath(folder, root).replace(os.sep, "/")
         if only not in relative:
             continue

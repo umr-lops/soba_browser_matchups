@@ -59,11 +59,18 @@ TYPES = ("ocn", "slc", "grd")
 LEVELS = {"ocn", "slc", "grd", "wv", "iw", "ew", "sm"}
 
 
-def find_runs(root):
-    """Yield the folder of every run below root; replaced and temporary folders are left out."""
+def find_runs(root, rcm_since=None):
+    """Yield the folder of every run below root; replaced and temporary folders are left out.
+
+    With rcm_since (a day, YYYY-MM-DD), the day folders of the rcm mission before it are not
+    entered, so their manifests are never read: the rcm tree holds one run per day, product and
+    beam since 2019, far more than a page can list. The other missions are read in full.
+    """
     for folder, dirs, files in os.walk(root):
         # A run holds items/ and manifest.json: never look inside it, and skip aside folders.
         dirs[:] = [d for d in dirs if ".replaced-" not in d and not d.startswith(".soba-")]
+        if rcm_since and os.path.relpath(folder, root).split(os.sep)[0] == "rcm":
+            dirs[:] = [d for d in dirs if not (DAYS.fullmatch(d) and d < rcm_since)]
         if "manifest.json" in files:
             dirs[:] = []
             yield folder
@@ -131,10 +138,10 @@ def describe(root, folder):
     )
 
 
-def collect(root):
+def collect(root, rcm_since=None):
     """Return (runs, skipped): the rows of every run folder below root, and the folders left out."""
     runs, skipped = [], []
-    for folder in find_runs(root):
+    for folder in find_runs(root, rcm_since):
         row, reason = describe(root, folder)
         if row is None:
             skipped.append((os.path.relpath(folder, root), reason))
@@ -144,12 +151,19 @@ def collect(root):
     return runs, skipped
 
 
-def render(template, runs):
-    """Return the page: the template with the rows in its data block and the map loader in place."""
+def render(template, runs, rcm_since=None):
+    """Return the page: the template with the rows in its data block and the map loader in place.
+
+    rcm_since, when given, is written in the data block so that the page says which day the rcm
+    runs start on.
+    """
     if len(DATA_BLOCK.findall(template)) != 1:
         raise ValueError('The page needs exactly one <script id="data" type="application/json"> block')
     built = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    data = json.dumps({"built": built, "runs": runs}, separators=(",", ":"))
+    data = json.dumps(
+        {"built": built, "runs": runs, **({"rcm_since": rcm_since} if rcm_since else {})},
+        separators=(",", ":"),
+    )
     # "</" would end the script block early; no run field holds it, but make sure.
     data = data.replace("</", "<\\/")
     page = DATA_BLOCK.sub(lambda m: m.group(1) + data + m.group(3), template)
