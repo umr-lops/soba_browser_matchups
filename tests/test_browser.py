@@ -339,25 +339,70 @@ def test_rcm_days_limit_the_rcm_walk_and_leave_the_other_missions_whole(tree, tm
     assert len([r for r in runs if r["mission"] == "rcm"]) == 2
 
 
-def test_the_data_files_follow_the_same_limit_and_the_page_says_so(tmp_path, tree):
+def rcm_tree(tree):
     add_run(tree, "rcm/scat/hscat_hy-2b_25km/2020-01-01/grd/sc50ma")
-    today = time.strftime("%Y-%m-%d", time.gmtime())
-    add_run(tree, f"rcm/scat/hscat_hy-2b_25km/{today}/grd/sc50ma")
+    add_run(tree, "rcm/scat/hscat_hy-2b_25km/2020-01-01/grd/sc30mb")
+    add_run(tree, "rcm/alti/cci/2020-01-15/slc/sc50ma")
+    add_run(tree, "rcm/alti/cci/2020-02-03/slc/sc50ma")
+    add_run(tree, "rcm/alti/cci/2020-02-04/slc/sc50ma", items=0)  # no match: not listed
+
+
+def test_the_rcm_rows_go_to_one_file_per_month_and_not_into_the_page(tmp_path, tree):
+    rcm_tree(tree)
     web = tmp_path / "web"
     web.mkdir()
-    assert cli.update(str(tree), str(web), log=lambda m: None, rcm_days=30) == 0
-    written = {os.path.relpath(p, web / "data") for p in (web / "data").rglob("*.json")}
-    assert f"rcm/scat/hscat_hy-2b_25km/{today}/grd/sc50ma.json" in written
-    assert not any("2020-01-01" in w for w in written)
-    assert any(w.startswith("scat/") for w in written)  # the Sentinel-1 data is all there
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    months = sorted(p.name for p in (web / "data/index/rcm").glob("*.json"))
+    assert months == ["2020-01.json", "2020-02.json"]
+    january = json.loads((web / "data/index/rcm/2020-01.json").read_text())
+    assert len(january) == 3 and {r["mission"] for r in january} == {"rcm"}
+    assert {r["mode"] for r in january} == {"SC50MA", "SC30MB"}
+    assert january == sorted(january, key=lambda r: (r["day"], r["dag"], r["product"], r["type"], r["mode"]))
     page = (web / "index.html").read_text()
-    assert '"rcm_since":"' in page and "Only the RCM runs from" in page
-    # without the option nothing is limited and the page says nothing about it
-    web2 = tmp_path / "web2"
-    web2.mkdir()
-    assert cli.update(str(tree), str(web2), log=lambda m: None) == 0
-    assert any("2020-01-01" in str(p) for p in (web2 / "data").rglob("*.json"))
-    assert '"rcm_since"' not in (web2 / "index.html").read_text()
+    data = json.loads(index.DATA_BLOCK.search(page).group(2))
+    assert not [r for r in data["runs"] if r["mission"] == "rcm"]
+    assert [r for r in data["runs"] if r["mission"] == "s1" or r["dag"] == "scat"]  # the others stay
+    assert data["rcm"]["months"] == {"2020-01": [3, 3, 3], "2020-02": [1, 1, 1]}
+    assert data["rcm"]["values"]["mode"] == ["SC30MB", "SC50MA"]
+    assert data["rcm"]["products"]["cci-seatstate_alti_l2p-v5"] == "alti"
+    # the per-run data files are still written
+    assert (web / "data/rcm/scat/hscat_hy-2b_25km/2020-01-01/grd/sc50ma.json").exists()
+
+
+def test_rcm_days_rebuild_the_recent_months_and_keep_the_older_ones(tmp_path, tree):
+    rcm_tree(tree)
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    add_run(tree, f"rcm/alti/cci/{today}/slc/sc50ma")
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    january = web / "data/index/rcm/2020-01.json"
+    before = january.read_text()
+    january.write_text(before)  # same content; a rebuild would also give it back
+    os.utime(january, (1, 1))
+    assert cli.update(str(tree), str(web), log=lambda m: None, rcm_days=30) == 0
+    assert os.path.getmtime(january) == 1  # an old month is not rewritten
+    assert (web / f"data/index/rcm/{today[:7]}.json").exists()
+    data = json.loads(index.DATA_BLOCK.search((web / "index.html").read_text()).group(2))
+    assert set(data["rcm"]["months"]) == {"2020-01", "2020-02", today[:7]}  # but the page lists it
+
+
+def test_a_tree_without_rcm_gives_a_page_without_the_month_list(tmp_path, tree):
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    data = json.loads(index.DATA_BLOCK.search((web / "index.html").read_text()).group(2))
+    assert "rcm" not in data and not (web / "data/index").exists()
+
+
+def test_the_page_loads_one_rcm_month_at_a_time(tmp_path, tree):
+    rcm_tree(tree)
+    web = tmp_path / "web"
+    web.mkdir()
+    assert cli.update(str(tree), str(web), log=lambda m: None) == 0
+    page = (web / "index.html").read_text()
+    assert 'id="f-rcm"' in page and "data/index/rcm/" in page and "rcm_since" not in page
+    assert 'value="*">All months' in page
 
 
 def test_the_command_line_takes_rcm_days(tmp_path, tree, capsys):

@@ -39,8 +39,10 @@ def update(root, web, force=False, log=print, rcm_days=None):
     the exit code is 1 so that a scheduler shows it. An empty tree or an unwritable web folder
     stops before anything is changed.
 
-    rcm_days limits the rcm mission to its last days (counted back from today, UTC); None reads
-    every day. The other missions are always read in full.
+    The rcm rows go to one file per month (data/index/rcm/<month>.json), which the page loads on
+    request; the page itself holds the other missions. rcm_days limits the rcm mission to the
+    months of its last days (counted back from today, UTC): the older month files and data files
+    are left as they are. None reads every day. The other missions are always read in full.
     """
     if not os.path.isdir(root):
         log("Root folder not found: %s" % root)
@@ -50,8 +52,8 @@ def update(root, web, force=False, log=print, rcm_days=None):
         return 2
     since = None
     if rcm_days:
-        since = (datetime.datetime.now(datetime.timezone.utc).date()
-                 - datetime.timedelta(days=rcm_days)).isoformat()
+        since = index.month_start((datetime.datetime.now(datetime.timezone.utc).date()
+                                   - datetime.timedelta(days=rcm_days)).isoformat())
     runs, skipped = index.collect(root, since)
     if not runs:
         log("No run found under %s; the page was not changed" % root)
@@ -60,7 +62,11 @@ def update(root, web, force=False, log=print, rcm_days=None):
     counts = mapdata.write_all(root, os.path.join(web, "data"), force=force, log=log, rcm_since=since)
     log("data: %(written)d written (%(bytes)d bytes), %(up_to_date)d up to date, "
         "%(empty)d without matches, %(failed)d failed" % counts)
-    page = index.render(_asset("template.html").read_text(encoding="utf-8"), runs, since)
+    rcm_months = index.write_rcm_months(runs, os.path.join(web, "data"))
+    log("rcm: %d month files written" % len(rcm_months))
+    rcm = index.rcm_summary(os.path.join(web, "data"))
+    runs = [r for r in runs if r["mission"] != "rcm"]
+    page = index.render(_asset("template.html").read_text(encoding="utf-8"), runs, rcm)
     target = os.path.join(web, "index.html")
     with open(target + ".new", "w", encoding="utf-8") as stream:
         stream.write(page)
@@ -82,7 +88,7 @@ def main(argv=None):
     up.add_argument("--force", action="store_true", help="rewrite data files that are up to date")
     up.add_argument(
         "--rcm-days", type=int, default=None, metavar="N",
-        help="show only the last N days of the rcm mission (default: every day)",
+        help="rebuild only the months of the last N days of the rcm mission (default: every day)",
     )
     args = parser.parse_args(argv)
     return update(

@@ -12,7 +12,12 @@ A mission folder may come first: ``s1/`` for Sentinel-1 or ``rcm/`` for the RADA
 Mission. A run with none is Sentinel-1. An RCM run ends in ``<grd|slc>/<beam>``, and its beam
 (``sc50ma``) is the mode shown.
 
-``render(template, runs)`` writes the rows into the data block of the page template.
+``render(template, runs, rcm)`` writes the rows into the data block of the page template.
+
+The RCM archive holds one run per day, product and beam (about 190,000 since 2019), too many rows
+for one page. Its rows are not in the page: ``write_rcm_months`` writes them in one file per month,
+<web>/data/index/rcm/<YYYY-MM>.json, and ``rcm_summary`` gives the page the small list of months
+(with the filter values) so that it loads one month at a time.
 """
 
 import datetime
@@ -151,17 +156,66 @@ def collect(root, rcm_since=None):
     return runs, skipped
 
 
-def render(template, runs, rcm_since=None):
+def month_start(day):
+    """Return the first day of the month of day (YYYY-MM-DD)."""
+    return day[:8] + "01"
+
+
+def write_rcm_months(runs, out):
+    """Write the RCM rows of runs, one file <out>/index/rcm/<YYYY-MM>.json per month; return the months.
+
+    A month file is written whole from the rows given, so give every run of the months to rewrite.
+    Runs without matches are not listed, as in the page.
+    """
+    months = {}
+    for row in runs:
+        if row["mission"] == "rcm" and row["items"] > 0:
+            months.setdefault(row["day"][:7], []).append(row)
+    folder = os.path.join(out, "index", "rcm")
+    for month, rows in months.items():
+        os.makedirs(folder, exist_ok=True)
+        rows.sort(key=lambda r: (r["day"], r["dag"], r["product"], r["type"], r["mode"]))
+        target = os.path.join(folder, month + ".json")
+        with open(target + ".tmp", "w") as stream:
+            json.dump(rows, stream, separators=(",", ":"))
+        os.replace(target + ".tmp", target)
+    return sorted(months)
+
+
+def rcm_summary(out):
+    """Return what the page needs to know of the RCM month files: the months and the filter values.
+
+    ``months`` maps a month to its number of runs, Items and points; ``values`` holds the distinct
+    values of the filters and ``products`` the reference of each product. None without a month file.
+    """
+    folder = os.path.join(out, "index", "rcm")
+    months, values, products = {}, {k: set() for k in ("dag", "product", "type", "mode", "satellites")}, {}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not re.fullmatch(r"\d{4}-\d{2}\.json", name):
+            continue
+        with open(os.path.join(folder, name)) as stream:
+            rows = json.load(stream)
+        months[name[:-5]] = [len(rows), sum(r["items"] for r in rows), sum(r["points"] for r in rows)]
+        for row in rows:
+            products[row["product"]] = row["dag"]
+            for key in values:
+                values[key].update(row[key] if isinstance(row[key], list) else [row[key]])
+    if not months:
+        return None
+    return {"months": months, "values": {k: sorted(v) for k, v in values.items()}, "products": products}
+
+
+def render(template, runs, rcm=None):
     """Return the page: the template with the rows in its data block and the map loader in place.
 
-    rcm_since, when given, is written in the data block so that the page says which day the rcm
-    runs start on.
+    rcm, when given (see rcm_summary), is written in the data block: the page then offers the RCM
+    months and loads their rows on request.
     """
     if len(DATA_BLOCK.findall(template)) != 1:
         raise ValueError('The page needs exactly one <script id="data" type="application/json"> block')
     built = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     data = json.dumps(
-        {"built": built, "runs": runs, **({"rcm_since": rcm_since} if rcm_since else {})},
+        {"built": built, "runs": runs, **({"rcm": rcm} if rcm else {})},
         separators=(",", ":"),
     )
     # "</" would end the script block early; no run field holds it, but make sure.
