@@ -190,6 +190,7 @@
     <label>SAR product type<select id="f-type"></select></label>
     <label>SAR mode<select id="f-mode"></select></label>
     <label>SAR satellite<select id="f-satellite"></select></label>
+    <label id="f-rcm-label" hidden>RCM month<select id="f-rcm"></select></label>
     <label>Day from<input type="date" id="f-from"></label>
     <label>Day to<input type="date" id="f-to"></label>
     <label>Search<input type="text" id="f-q" placeholder="product, day, path"></label>
@@ -223,13 +224,11 @@
 <script>
 const DATA = JSON.parse(document.getElementById("data").textContent);
 // Only matchups with results are listed; a day with no match is not a result.
-const matchups = DATA.runs.filter(r => r.items > 0);
-if (DATA.rcm_since) {
-  const note = document.createElement("div");
-  note.className = "spec-scope";
-  note.innerHTML = "<b>RCM.</b> Only the RCM runs from " + DATA.rcm_since + " on are listed: the RCM archive holds too many runs for one page.";
-  document.querySelector(".spec-scope").after(note);
-}
+const base = DATA.runs.filter(r => r.items > 0);
+// The RCM rows are not in the page: they come one month at a time (data/index/rcm/<month>.json).
+// matchups holds the rows of the other missions and those of the loaded month.
+let matchups = base, rcmMonth = "";
+const RCM = DATA.rcm || null;
 const PAGE = 20;
 const $ = id => document.getElementById(id);
 // Labels of the reference types, and of the missions (the programme: Sentinel-1 or RCM).
@@ -241,13 +240,13 @@ let sortKey = "day", sortDesc = true, page = 0, filtered = [], selectedPath = nu
 /*MAPLOADER*/
 
 // ---- filters ----
-const uniq = key => [...new Set(matchups.flatMap(r => Array.isArray(r[key]) ? r[key] : [r[key]]))].sort();
+const uniq = key => [...new Set(base.flatMap(r => Array.isArray(r[key]) ? r[key] : [r[key]]).concat(RCM ? (key === "mission" ? ["rcm"] : RCM.values[key] || []) : []))].sort();
 function fill(id, values, label) {
   $(id).innerHTML = `<option value="">All ${label}</option>` + values.map(v => `<option value="${v}">${DAG_LABEL[v] || v}</option>`).join("");
 }
 fill("f-mission", uniq("mission"), "missions"); fill("f-dag", uniq("dag"), "types"); fill("f-product", uniq("product"), "products");
 fill("f-type", uniq("type"), "types"); fill("f-mode", uniq("mode"), "modes"); fill("f-satellite", uniq("satellites"), "satellites");
-const days = matchups.map(r => r.day).sort();
+const days = base.map(r => r.day).concat(RCM ? Object.keys(RCM.months).map(m => m + "-01") : []).sort();
 $("f-from").min = $("f-to").min = days[0]; $("f-from").max = $("f-to").max = days[days.length - 1];
 
 function apply() {
@@ -288,7 +287,7 @@ document.querySelectorAll("#matchups th").forEach(th => th.addEventListener("cli
 $("f-q").addEventListener("input", apply);
 $("prev").onclick = () => { page--; render(); }; $("next").onclick = () => { page++; render(); };
 $("reset").onclick = () => {
-  document.querySelectorAll(".filters select, .filters input[type=text], .filters input[type=date]").forEach(e => e.value = "");
+  document.querySelectorAll(".filters select:not(#f-rcm), .filters input[type=text], .filters input[type=date]").forEach(e => e.value = "");
   apply();
 };
 const tbody = $("matchups").tBodies[0];
@@ -305,7 +304,7 @@ tbody.addEventListener("click", e => {
 const FAM = {scat: ["#0a5fb4", "#0a4f94"], swot: ["#e0a100", "#8a6200"], alti: ["#2e8b57", "#1d6b42"], buoy: ["#8e5ea2", "#6b3f80"]};
 const TYPEC = {OCN: "#475569", SLC: "#7b4fb0", GRD: "#b0702f"};
 const MISSIONC = {s1: "#0f4c81", rcm: "#c2410c"};
-const prodDag = {}; matchups.forEach(r => prodDag[r.product] = r.dag);
+const prodDag = Object.assign({}, RCM ? RCM.products : {}); base.forEach(r => prodDag[r.product] = r.dag);
 const prodList = {};
 Object.keys(prodDag).sort().forEach(p => (prodList[prodDag[p]] = prodList[prodDag[p]] || []).push(p));
 function shade(hex, t) {
@@ -386,8 +385,9 @@ function drawChart() {
 ["c-gran", "c-metric", "c-stack"].forEach(id => $(id).addEventListener("change", drawChart));
 
 // ---- overview cards (all matchups, not the filter) ----
-const last = matchups.map(r => r.generated || "").sort().pop();
-const cards = [[matchups.reduce((a, r) => a + r.items, 0), "STAC Items"], [matchups.reduce((a, r) => a + r.points, 0), "matched points"],
+const last = base.map(r => r.generated || "").sort().pop();
+const rcmTotal = i => RCM ? Object.values(RCM.months).reduce((a, m) => a + m[i], 0) : 0;
+const cards = [[base.reduce((a, r) => a + r.items, 0) + rcmTotal(1), "STAC Items"], [base.reduce((a, r) => a + r.points, 0) + rcmTotal(2), "matched points"],
   [uniq("product").length, "reference products"], [days[0] + " to " + days[days.length - 1], "days covered"], [when(last), "last matchup generated (UTC)"]];
 $("cards").innerHTML = cards.map(([n, l]) => `<div class="card"><div class="n${typeof n === "number" ? "" : " small"}">${typeof n === "number" ? fmt(n) : n}</div><div class="l">${l}</div></div>`).join("");
 
@@ -884,7 +884,29 @@ $("colour").onchange = drawPoints;
 $("t-all").onchange = () => { showAll = $("t-all").checked; drawPoints(); };
 $("showall").onclick = deselect;
 
-apply();
+// ---- RCM months: one month, or all of them, is loaded; a new choice drops the previous rows ----
+const fetchMonth = m => fetch("data/index/rcm/" + m + ".json").then(r => { if (!r.ok) throw new Error("no data"); return r.json(); });
+function showRcmMonth(month) {
+  rcmMonth = month;
+  if (!month) { matchups = base; return Promise.resolve(); }
+  const wanted = month === "*" ? Object.keys(RCM.months).sort() : [month];
+  let done = 0;
+  const progress = () => { $("count").textContent = "Loading RCM " + (month === "*" ? "(" + done + " / " + wanted.length + " months)" : month) + "..."; };
+  progress();
+  return Promise.all(wanted.map(m => fetchMonth(m).then(rows => { done++; progress(); return rows; })))
+    .then(parts => { if (rcmMonth === month) matchups = base.concat(...parts); })
+    .catch(() => { if (rcmMonth === month) { matchups = base; $("count").textContent = "RCM could not be loaded."; } });
+}
+if (RCM) {
+  const months = Object.keys(RCM.months).sort().reverse();
+  const all = months.reduce((a, m) => a + RCM.months[m][0], 0);
+  $("f-rcm").innerHTML = `<option value="">None</option><option value="*">All months (${fmt(all)} runs)</option>` +
+    months.map(m => `<option value="${m}">${m} (${fmt(RCM.months[m][0])} runs)</option>`).join("");
+  $("f-rcm-label").hidden = false;
+  $("f-rcm").onchange = () => { if (selectedPath) deselect(); showRcmMonth($("f-rcm").value).then(apply); };
+  $("f-rcm").value = months[0];
+  showRcmMonth(months[0]).then(apply);
+} else apply();
 idle();
 </script>
 </body>
