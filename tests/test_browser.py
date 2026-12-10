@@ -403,6 +403,7 @@ def test_the_page_loads_one_rcm_month_at_a_time(tmp_path, tree):
     page = (web / "index.html").read_text()
     assert 'id="f-rcm"' in page and "data/index/rcm/" in page and "rcm_since" not in page
     assert 'value="*">All months' in page
+    assert '$("f-rcm").value = "*"' in page  # all the months are loaded when the page opens
 
 
 def test_the_command_line_takes_rcm_days(tmp_path, tree, capsys):

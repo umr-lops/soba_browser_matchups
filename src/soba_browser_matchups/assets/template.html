@@ -904,8 +904,8 @@ if (RCM) {
     months.map(m => `<option value="${m}">${m} (${fmt(RCM.months[m][0])} runs)</option>`).join("");
   $("f-rcm-label").hidden = false;
   $("f-rcm").onchange = () => { if (selectedPath) deselect(); showRcmMonth($("f-rcm").value).then(apply); };
-  $("f-rcm").value = months[0];
-  showRcmMonth(months[0]).then(apply);
+  $("f-rcm").value = "*";
+  showRcmMonth("*").then(apply);
 } else apply();
 idle();
 </script>
